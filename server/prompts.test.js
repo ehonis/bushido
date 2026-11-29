@@ -224,5 +224,18 @@ check('a block can be a timed circuit (#68): the schema takes its timing, the pr
   ok(!JSON.stringify(stripped).includes('"weight"'), 'a load survived on a circuit for several people')
 })
 
+check('a failed CLI run is told in the CLI\'s own words, capped', () => {
+  const f = planner.cliFailure
+  const said = (v, want, m) => ok(v === want, `${m}: ${JSON.stringify(v)}`)
+  said(f(0, { is_error: false, result: 'ok' }, ''), null, 'a run that worked failed')
+  said(f(1, { is_error: true, result: 'Failed to authenticate: sign in' }, ''), 'Failed to authenticate: sign in', 'signed out')
+  said(f(1, { is_error: true, subtype: 'error_max_turns', errors: ['', 'out of turns'] }, ''), 'out of turns', 'an errors list')
+  said(f(0, { is_error: true, subtype: 'error_during_execution' }, ''), 'error_during_execution', 'only a subtype')
+  said(f(1, null, 'warming up\nboom\n'), 'boom', 'not JSON: stderr\'s last line')
+  said(f(1, null, ''), 'claude exited 1', 'nothing said at all')
+  said(f(0, { is_error: true }, ''), 'the CLI reported an error', 'exit 0 claimed to be an exit code')
+  said(f(1, { is_error: true, result: 'x'.repeat(5000) }, '').length, 300, 'an uncapped reason')
+})
+
 if (failed) { console.log(`\n${failed} failed`); process.exit(1) }
 console.log('\nprompts ok')

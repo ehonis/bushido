@@ -1346,10 +1346,10 @@ function testAi() {
     child.on('close', (code) => {
       clearTimeout(timer)
       let doc = null
-      try { doc = JSON.parse(out) } catch { /* not JSON */ }
-      if (code !== 0 || !doc || doc.is_error) {
-        const why = doc?.result || err.trim().split('\n').pop() || `exited ${code}`
-        return reject(new Error(`the CLI ran but the request failed: ${String(why).slice(0, 300)}. If it is not signed in, run it once in a terminal and log in, or add an API key.`))
+      try { doc = JSON.parse(out) } catch { doc = null }
+      const why = planner.cliFailure(code, doc, err) || (!doc && 'it did not answer in JSON')
+      if (why) {
+        return reject(new Error(`the CLI ran but the request failed: ${why}. If it is not signed in, run it once in a terminal and log in, or add an API key.`))
       }
       resolve({ ok: true, ms: Date.now() - started, model: modelOf(doc) || ai.plannerModel, reply: String(doc.result || '').slice(0, 200) })
     })
