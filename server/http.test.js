@@ -1847,6 +1847,14 @@ process.stdin.on('end', () => {
     eq((await settled(d.id)).pres.title, 'Legs')
   })
 
+  await step('settings: the AI Test button answers when the CLI does', async () => {
+    const r = await get(`${dv.base}/api/settings/ai/test`, { method: 'POST', headers: json, body: '{}', signal: AbortSignal.timeout(20_000) })
+    eq(r.status, 200, 'the test did not answer')
+    const body = await r.json()
+    eq([body.ok, body.model], [true, 'fake'])
+    ok(!/is not defined/.test(dv.log()), 'the test threw on a run that worked')
+  })
+
   await step('drafts: a CLI that is signed out says so, not "claude exited 1"', async () => {
     const d = await newDraft('GOAL-SIGNEDOUT')
     const f = await settled(d.id, 'failed')
