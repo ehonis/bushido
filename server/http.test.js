@@ -1781,6 +1781,11 @@ process.stdin.on('end', () => {
   if (stdin.includes('GOAL-FAIL') && fs.existsSync(${JSON.stringify(FAILFLAG)})) {
     process.stderr.write('fake planner fell over\\n'); process.exit(1)
   }
+  if (stdin.includes('GOAL-SIGNEDOUT')) {
+    // What the real CLI does when its login has run out: the reason on stdout, nothing on stderr.
+    process.stdout.write(JSON.stringify({ type: 'result', is_error: true, result: 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run \`claude auth login\` to sign in again' }))
+    process.exit(1)
+  }
   const revise = stdin.includes('Return the WHOLE session again')
   const answer = () => process.stdout.write(JSON.stringify({ model: 'fake', structured_output: {
     title: revise ? 'Shorter legs' : stdin.includes('GOAL-SLOW') ? 'Slow legs' : 'Legs', minutes: 30, why: 'because',
@@ -1840,6 +1845,12 @@ process.stdin.on('end', () => {
     fs.rmSync(FAILFLAG)
     eq((await dpost(`/api/plan/drafts/${d.id}/retry`)).status, 200)
     eq((await settled(d.id)).pres.title, 'Legs')
+  })
+
+  await step('drafts: a CLI that is signed out says so, not "claude exited 1"', async () => {
+    const d = await newDraft('GOAL-SIGNEDOUT')
+    const f = await settled(d.id, 'failed')
+    ok(/Failed to authenticate/.test(f.error), `the CLI's own reason was lost: ${f.error}`)
   })
 
   await step('drafts: a revision is stored on the draft, message first and answer after', async () => {

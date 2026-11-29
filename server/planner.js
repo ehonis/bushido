@@ -490,6 +490,20 @@ function noBlankMemos(built) {
   }
 }
 
+/**
+ * Why a CLI run failed, in the CLI's own words, or null if it did not. The CLI
+ * reports its own failures (signed out, out of usage, out of turns) as JSON on
+ * stdout, `is_error` with a `result` or an `errors` list, often with nothing on
+ * stderr. Capped, because it is shown in the browser and kept on a draft.
+ */
+function cliFailure(code, doc, err = '') {
+  if (code === 0 && !doc?.is_error) return null
+  const listed = Array.isArray(doc?.errors) ? doc.errors.filter(e => typeof e === 'string' && e.trim()).join('; ') : ''
+  const said = doc?.is_error && ((typeof doc.result === 'string' && doc.result.trim()) || listed || doc.subtype)
+  const why = said || String(err).trim().split('\n').pop() || (code === 0 ? 'the CLI reported an error' : `claude exited ${code}`)
+  return String(why).slice(0, 300)
+}
+
 /* ----------------------------------------------------------------- the turn */
 
 /**
@@ -540,11 +554,11 @@ function planWorkout({
     child.on('close', (code) => {
       clearTimeout(timer)
       signal?.removeEventListener('abort', cancel)
-      if (code !== 0) {
-        return reject(new Error(err.trim().split('\n').pop() || `claude exited ${code}`))
-      }
-      let doc
-      try { doc = JSON.parse(out) } catch { return reject(new Error('the planner did not return JSON')) }
+      let doc = null
+      try { doc = JSON.parse(out) } catch { doc = null }
+      const why = cliFailure(code, doc, err)
+      if (why) return reject(new Error(why))
+      if (!doc) return reject(new Error('the planner did not return JSON'))
       const built = doc.structured_output || safeParse(doc.result)
       if (!built || typeof built !== 'object' || !Array.isArray(built.blocks) || !built.blocks.length) {
         return reject(new Error('the planner returned nothing usable'))
@@ -578,6 +592,6 @@ const readPlanJson = (file) => {
 }
 
 module.exports = {
-  PLAN_SCHEMA, REVISE_SCHEMA, planWorkout, noBlankMemos, systemPrompt, userPrompt, revisePrompt,
+  PLAN_SCHEMA, REVISE_SCHEMA, planWorkout, cliFailure, noBlankMemos, systemPrompt, userPrompt, revisePrompt,
   liftField, activityField, readPlanJson, realKeys, noLoads,
 }
