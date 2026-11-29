@@ -1327,6 +1327,13 @@ function aiUsable() {
   return !(aiVersionCache.bin === ai.bin && aiVersionCache.at && aiVersionCache.value === null)
 }
 
+/** The model that answered: the one with the most output in the CLI's modelUsage. */
+function modelOf(doc) {
+  const usage = Object.entries(doc?.modelUsage || {})
+  if (!usage.length) return typeof doc?.model === 'string' ? doc.model : null
+  return usage.sort((a, b) => (b[1]?.outputTokens || 0) - (a[1]?.outputTokens || 0))[0][0]
+}
+
 /** One tiny request through the configured CLI, for the Test button. */
 function testAi() {
   const ai = config.ai()
