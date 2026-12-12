@@ -23,7 +23,7 @@
  * Escape while typing ends the typing; it does not close.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './lib/icons.jsx'
 
@@ -212,8 +212,12 @@ export function useModalLayer(active = true) {
 export function Modal({
   title, sub, status = null, icon, tone, onClose, onRename = null, onDelete = null,
   deleteLabel = 'Remove this session', deleteBody = null,
-  dismissable = true, footer, children,
+  dismissable = true, footer, children, scrollPlace = null,
 }) {
+  const bodyRef = useCallback(node => {
+    if (!node || !scrollPlace) return
+    node.scrollTop = scrollPlace.y
+  }, [scrollPlace])
   const [confirming, setConfirming] = useState(false)
   const { editing, bind } = useEditing()
   // Touched once anything is actually typed (focusing a box is not a change):
@@ -297,7 +301,11 @@ export function Modal({
             </div>
           </div>
         ) : (
-          <div className="modal-body">{children}</div>
+          <div ref={bodyRef} className="modal-body"
+            onTouchMove={scrollPlace?.startDrag} onWheel={scrollPlace?.startDrag}
+            onScroll={scrollPlace ? e => scrollPlace.record(Math.max(0, e.currentTarget.scrollTop)) : undefined}>
+            {children}
+          </div>
         )}
 
         {footerShown({ footer, confirming, editing }) && <footer className="modal-foot">{footer}</footer>}

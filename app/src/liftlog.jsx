@@ -40,7 +40,8 @@
  * call the planner and the runner make.
  */
 
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
+import { useCardOpen } from './lib/sideplace.js'
 import {
   implementsFor, weightLabelOf, weightModeOf, liftsIn, liftSummary, liftsLine, liftMeasure,
   addLift, removeLift, patchLift, addLiftSet, removeLiftSet, setLiftSet, moveLift, fillLift,
@@ -111,7 +112,7 @@ export function LiftLog({ field, out, entries = [], entryId = null, onSave, hint
   const line = liftsLine(out, field)
   // Open, because on the log side this section IS the form — unlike a plan, where
   // it is one block of several. Foldable all the same.
-  const [open, setOpen] = useState(true)
+  const { open, setOpen } = useCardOpen(null, true)
 
   /*
    * Someone else's copy of a shared workout (SessionLog's `hints`): the owner's

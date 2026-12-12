@@ -5,6 +5,7 @@
  * by the title, every flip has Undo).
  */
 import React, { useEffect, useRef, useState } from 'react'
+import { SidePlace, useSidePlace } from '../lib/sideplace.js'
 import { StyleSheet, View } from 'react-native'
 import { colors, font, space } from '../theme'
 import { T } from '../ui/Text'
@@ -175,6 +176,7 @@ export function SessionSheet({
   const theirs = usePersonCopy(sidePerson?.id, sidePerson?.entryId, sidePerson?.name, sides.remember)
   const suggestion = useNextExercise({ pres, liftField, entries, entryId: entry?.id, partners: sides.partners })
   const theirLog = usePersonLog(sidePerson?.id || null)
+  const { place, scrollPlace } = useSidePlace(people.length ? entry?.id : null, sidePerson, theirs.entry, theirLog)
   const theirEntries = theirLog.ready ? theirLog.entries : []
   // The entry as of the latest render, for writes that land after a tap.
   const latestEntry = useRef(entry)
@@ -342,6 +344,7 @@ export function SessionSheet({
          destructive sits beside the X. A day still to come has the panel too. */
       onRename={planned && !sidePerson ? () => setRenaming(true) : null}
       footer={footer}
+      scrollPlace={scrollPlace}
       /* Away while the interval timer it opened is up, and back as it was (#94). */
       hidden={timing}
       onHidden={showTimer}
@@ -364,6 +367,7 @@ export function SessionSheet({
         </View>
       ) : null}
 
+      <SidePlace.Provider key={place?.key} value={place}>
       {sidePerson ? (
         <TheirSide details={skip} session={opt} copy={theirs.entry} loading={theirs.loading} error={theirs.error}
           person={sidePerson} ownerOut={entry?.data?.out} onSave={saveTheirs} entries={theirEntries}
@@ -415,6 +419,7 @@ export function SessionSheet({
           onClose={() => setRenaming(false)} />
       )}
       </>)}
+      </SidePlace.Provider>
     </Modal>
   )
 }

@@ -5,6 +5,7 @@
  * #73, unchanged.
  */
 import { useEffect, useRef, useState } from 'react'
+import { useEditorPlace } from '../lib/sideplace.js'
 import { StyleSheet, View } from 'react-native'
 import { colors, font, radius, space, TAP, leading } from '../theme'
 import { Icon } from '../lib/icons'
@@ -15,7 +16,7 @@ import { impact, tap } from '../ui/haptics'
 import {
   prescriptionSteps, itemLine, setLine, patchSet, addSet, clearLiftSet, removeSet, removeItem, patchItem,
   patchBlock, appendLift, moveItem, setCircuit, setTiming, circuitTiming,
-  addBlock, renameBlock, noteBlock, removeBlock, moveBlock, tickSet, firstUnlogged, doingFocus, splitPrescription,
+  addBlock, renameBlock, noteBlock, removeBlock, moveBlock, tickSet, firstUnlogged, splitPrescription,
 } from '../lib/prescription.js'
 import { removalWords, syncLine } from '../lib/removal.js'
 import { withFills } from '../lib/lifts.js'
@@ -266,7 +267,7 @@ export function PrescriptionEditor({
     remove(removeSet(pres, id, setId), removalWords(it, (it?.sets || []).findIndex((s: any) => s.id === setId), { syncedWith }))
   }
   const dropItem = (id: string) => remove(removeItem(pres, id), removalWords(itemOf(id), null, { syncedWith }))
-  const [shut, setShut] = useState<Set<string>>(() => new Set())  // blockIds folded away
+  const { shut, setShut, next, setFocused } = useEditorPlace(pres, doing, asWritten)
   // The block whose note is being written.
   const [noteFor, setNoteFor] = useState<string | null>(null)
 
@@ -278,9 +279,6 @@ export function PrescriptionEditor({
     b.items.some((it: any) => it.kind === 'lift'))
   // ONE exercise starts open. Planning: the first in the SESSION. Doing: the
   // first with a set still to do, which is where the workout is.
-  const [focused, setFocused] = useState(() => doing ? firstUnlogged(pres, asWritten) : null)
-  const next = doing ? doingFocus(pres, focused, asWritten) : null
-  if (next !== focused) setFocused(next)
   // Open the next unfinished exercise quietly while typing. The scroll
   // position stays with the active inputs until an explicit navigation.
   const firstItemId = doing ? firstUnlogged(pres, asWritten, next) : blocks.flatMap((b: any) => b.items || [])[0]?.id || null
