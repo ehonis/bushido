@@ -1746,7 +1746,14 @@ async function peopleRoute(req, res, url, ctx) {
         const cur = base.entries?.[entry.id]
         const live = cur && !cur.deleted
         // Thrown, not returned: a refusal must not write a new version or a backup.
-        if (live && !fromOwner(cur.data)) throw new Error(NOT_SHARED)
+        if (live && (body.createOnly || !fromOwner(cur.data))) throw new Error(NOT_SHARED)
+        // Roll back a first-exercise share only while it is still exactly
+        // the untouched copy we created and nobody has linked it.
+        if (body.discardVersion !== undefined) {
+          if (!entry.deleted || !live || !cur.data.sharedFrom || !body.discardVersion ||
+            cur.updatedAt !== body.discardVersion || cur.data.sharedSource !== entry.data.sharedSource ||
+            copyLinked(readStateSync(OWNER_SPACE).state.entries || {}, person.id, cur)) throw new Error(NOT_SHARED)
+        }
         // A copy they were taken off is theirs now (#96): only they write it. Known by
         // the server's own stamp (`sharedFrom.off`), because a copy whose link has not
         // been written yet (adding writes the copy first, then the link) has no link either.
@@ -2305,6 +2312,8 @@ const server = http.createServer(async (req, res) => {
         .slice(0, 6)
       const minutes = Math.min(600, Math.max(5, Number(body?.minutes) || 0))
       const goal = String(body?.goal || '').trim().slice(0, 1000)
+      const nextExercise = body?.nextExercise === true
+      if (nextExercise && body.for != null) return send(res, 400, { error: 'Ask from your own workout.' })
       // A kind OR their own words (#59): what they wrote is a brief on its own.
       if (!kinds.length && !goal) return send(res, 400, { error: 'say what you want to do' })
       if (!minutes) return send(res, 400, { error: 'say how long you have' })
@@ -2315,16 +2324,21 @@ const server = http.createServer(async (req, res) => {
       const { ai, common } = aiRun(target.space, target.group)
       if (!ai.installed) return send(res, 503, { error: AI_MISSING, code: 'ai-not-configured' })
 
+      // A suggestion is only useful while its sheet is open. A dismissed request
+      // can stop the read-only run immediately, unlike a draft kept on the server.
+      const controller = nextExercise ? new AbortController() : null
+      if (controller) res.once('close', () => controller.abort())
       try {
         const plan = readPlanMerged(planFileFor(target.space, target.group)) || {}
         const built = await planner.planWorkout({
           ...common, model: ai.plannerModel, effort: PLANNER_EFFORT,
           timeoutMs: PLANNER_TIMEOUT_MS,
-          plan, kinds, minutes, goal,
+          plan, kinds, minutes, goal, nextExercise, signal: controller?.signal,
           context: String(body?.context || '').slice(0, 4000),
         })
         return send(res, 200, built)
       } catch (err) {
+        if (controller?.signal.aborted) return
         console.error('[bushido] planner failed:', err.message)
         return send(res, 503, { error: err.message })
       }

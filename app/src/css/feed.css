@@ -79,19 +79,37 @@
 
 /* ---------------------------------------------------------- the feed */
 
-/* "All" and the categories logged. They wrap: a chip off the right edge is a
-   filter nobody finds. */
+.log-title {
+  display: flex; align-items: flex-start; justify-content: space-between;
+}
+.log-shared {
+  display: inline-flex; align-items: center; gap: var(--sp-2); cursor: pointer;
+  min-height: var(--tap); padding: 0; margin-top: calc(-1 * var(--sp-2));
+  color: var(--ink-dim); font: inherit; font-size: var(--fs-label); font-weight: 600;
+  background: transparent; border: 0;
+}
+.log-shared[aria-pressed="true"] { color: var(--accent); }
+.log-find {
+  display: flex; align-items: center; position: relative; margin-bottom: var(--sp-3);
+}
+.log-find > svg { pointer-events: none; position: absolute; left: var(--sp-3); color: var(--ink-dim); }
+.log-find input { padding-left: calc(var(--sp-8) + var(--sp-2)); padding-right: var(--tap); }
+.log-find input::-webkit-search-cancel-button { appearance: none; }
+.log-find .iconbtn { position: absolute; right: 0; }
 .logfilters { margin-bottom: var(--sp-2); }
-/* The Log's second question (#81): a grade, under Climbing, as Progress asks it. */
 .loggrade { margin-bottom: var(--sp-3); }
+.log-earlier { text-align: center; margin-top: var(--sp-4); }
 
-/* A day: the base section head (it is the section's first child, so it has no
-   top margin) over one card of base list rows, icons in the rows' own ink. */
-.logday + .logday { margin-top: var(--sp-6); }
-.logday-list { padding-top: var(--sp-1); padding-bottom: var(--sp-1); }
+/* The date separates days, fine rules separate sessions within a day. */
+.logday + .logday { margin-top: var(--sp-4); }
+.logday .section-head { margin-bottom: var(--sp-1); }
+.logday .section-head h3 { color: var(--ink-dim); font-size: var(--fs-label); }
+.logday-list { border: 0; padding: 0 var(--sp-3); }
+.logrow { padding-block: var(--sp-3); }
+.logrow .list-row-title { font-weight: 600; }
 .logrow:disabled { cursor: default; }
 .logrow:disabled .list-row-chev { visibility: hidden; }
-.logrow-who { font-size: var(--fs-caption); }
+.log-match { color: var(--accent); font-size: var(--fs-label); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------- progress */
 
@@ -120,8 +138,7 @@
 .progacts { margin-bottom: var(--sp-2); }
 .progcats { margin-bottom: var(--sp-3); }
 
-/* "Just one thing": a row over an invisible native select, so the list it
-   opens is the platform's own picker. */
+/* Use the platform picker for a long catalog. */
 .progpick { padding-top: 0; padding-bottom: 0; }
 .progpick-row { position: relative; }
 .progpick-value {
@@ -136,7 +153,30 @@
 }
 .progpick-row:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-control); }
 
-.progcard > .metric:first-of-type { margin-top: var(--sp-3); }
+.prog-lifts { padding-bottom: var(--sp-1); }
+.prog-history .list-row-main { text-align: right; font-variant-numeric: tabular-nums; }
+.prog-last { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.prog-count { color: var(--accent); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+.prog-control { min-width: 0; }
+@media (min-width: 1024px) {
+  .prog-overview { display: flex; align-items: start; gap: var(--sp-6); }
+  .prog-overview > * { min-width: 0; flex: 1; }
+  .prog-overview .progacts { padding-inline: 0; margin-inline: 0; }
+}
+.prog-lifts .section-head { margin-bottom: 0; align-items: center; flex-wrap: wrap; }
+.prog-lifts .section-head > .btn { margin-right: calc(-1 * var(--sp-3)); font-size: var(--fs-label); }
+.prog-fold { margin-bottom: var(--sp-3); }
+.prog-fold > summary {
+  display: flex; align-items: center; gap: var(--sp-2);
+  list-style: none; cursor: pointer; min-height: var(--tap);
+  color: var(--ink-dim); font-size: var(--fs-label);
+}
+.prog-fold > summary::-webkit-details-marker { display: none; }
+.prog-fold > summary h2 { color: var(--ink); margin: 0; }
+.prog-fold[open] > summary > svg { transform: rotate(90deg); }
+.card.prog-fold { padding-block: var(--sp-1); }
+.progcard { padding-block: var(--sp-3); }
+
 .metric + .metric { margin-top: var(--sp-6); padding-top: var(--sp-4); border-top: 1px solid var(--line); }
 
 /* ------------------------------------------------- another batch's rule

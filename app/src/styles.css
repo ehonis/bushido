@@ -3,12 +3,8 @@
 
 :root {
   /*
-   * CARBON — chosen out of three rendered options to replace the warm-dark
-   * palette the app had used since its first version.
-   *
-   * Near-black neutral with a lime accent. The neutrals carry a trace of green so
-   * the surfaces and the accent read as one family rather than as a colour laid
-   * on top of a grey app.
+   * Graphite surfaces keep labels and set controls distinct in low light.
+   * Lime marks the next action and blue identifies a training partner.
    *
    * THE VISUAL SYSTEM (docs/DESIGN.md, "Visual system"). Every token below has
    * a twin of the same name in mobile/src/theme.ts (`--ink-dim` is
@@ -20,18 +16,14 @@
   /* Surfaces, lowest to highest. A card is --panel on --bg; a control or a
      row inside a card is --panel-2; a pressed or selected control is --panel-3. */
   --bg: #0b0c0b;
-  --panel: #131513;
-  --panel-2: #1a1d1a;
-  --panel-3: #232723;
-  --line: #272b27;
-  --line-strong: #363c35;
-  /* Three inks. --ink-faint was #61695e (3.2:1 on a card) and carried dates,
-     hints and placeholders everywhere; it now clears 4.5:1 on --bg, --panel and
-     --panel-2. It is NEVER text on --panel-3 or --accent-soft (4.2:1 and 3.5:1):
-     on those, text is --ink or --ink-dim. */
-  --ink: #e9ece7;
-  --ink-dim: #99a295;
-  --ink-faint: #808a7c;
+  --panel: #151718;
+  --panel-2: #1e2123;
+  --panel-3: #282c2f;
+  --line: #32373a;
+  --line-strong: #464d50;
+  --ink: #f4f6f4;
+  --ink-dim: #b0b8ba;
+  --ink-faint: #979fa1;
   --accent: #b8f23d;
   /* Text and icons ON the accent. One value: the button was a warm #1a1509
      left over from the old palette and the + was #0b0c0b. */
@@ -197,7 +189,8 @@ button, a, input, select, label { touch-action: manipulation; }
   min-height: var(--h-row);
   padding: var(--sp-2) var(--gutter);
   padding-top: max(var(--sp-2), env(safe-area-inset-top));
-  background: linear-gradient(var(--bg) 80%, transparent);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
 }
 
 .hdr h1 {
@@ -364,7 +357,7 @@ button, a, input, select, label { touch-action: manipulation; }
     overflow: visible;
     padding: var(--sp-1);
     border: 1px solid rgb(255 255 255 / 0.12);
-    border-radius: var(--r-pill);
+    border-radius: var(--r-sheet);
     background: color-mix(in oklab, var(--panel) 92%, transparent);
     /* Halo biased upward so the capsule separates from content sliding under it,
        a drop shadow so it reads as lifted rather than inlaid, and a one-pixel
@@ -414,7 +407,7 @@ button, a, input, select, label { touch-action: manipulation; }
     font-size: var(--fs-caption);
     font-weight: 600;
     padding: 0 2px;
-    border-radius: var(--r-pill);
+    border-radius: var(--r-card);
     border-bottom: 0;
     border-top: 0;
     text-align: center;
@@ -1092,7 +1085,7 @@ body.layer-open .fabs { display: none; }
     bottom: max(var(--dock-bottom), env(safe-area-inset-bottom));
     flex-direction: column-reverse; align-items: flex-end;
   }
-  .fab.plus { width: var(--dock-h); height: var(--dock-h); }
+  .fab.plus { width: var(--dock-h); height: var(--dock-h); border-radius: var(--r-sheet); }
   .app[data-dock='wide'] .fabs {
     flex-direction: row; align-items: center;
     bottom: calc(var(--dock-h) + var(--sp-4) + env(safe-area-inset-bottom));

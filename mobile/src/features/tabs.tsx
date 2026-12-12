@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { PanResponder, StyleSheet, View } from 'react-native'
 import { colors, font, space } from '../theme'
 import { T } from '../ui/Text'
-import { Btn, Card, IconBtn } from '../ui/kit'
+import { Fold } from '../ui/Fold'
+import { Btn, IconBtn } from '../ui/kit'
 import { tap } from '../ui/haptics'
 import { LoadCalendar } from '../lib/viz'
 import { pushToast } from '../lib/toast'
@@ -23,6 +24,7 @@ import { rememberSide } from './sharedwith'
 import { PeopleDays } from './trainer'
 import { QuickLog } from './quicklog'
 import * as trainerLib from '../lib/trainer.js'
+import { WeekStrip } from './trainingday'
 import { DaySessions } from './daylist'
 
 
@@ -51,22 +53,6 @@ const NO_SKIPS: string[] = []
 
 /* ------------------------------------------------------------------ today */
 
-/**
- * Today.
- *
- * Rebuilt on 2026-09-17, shorter than what went in. It used to lead with the
- * recommender: a quota board of offers, companion sessions, a card explaining why
- * today was what it was, a ranked swap list and a rest-day button. Every one of
- * those was the app having an opinion about what the user should do, and none of
- * it is here, because a set schedule or recommended workouts do not get followed.
- *
- * So Today is one thing: WHAT IS ACTUALLY ON THE DAY — sessions the user planned
- * or logged, and nothing the user did not. An empty day renders as an empty day.
- *
- * Adding to the day lives on the + button. The quota bars that used to lead this
- * screen, the journal beside it and the recommender behind both were removed on
- * 2026-10-25 (issue #31); old quota and journal entries stay in the log, unread.
- */
 export function TodayTab({
   plan, entries, upsertEntry, deleteEntry,
   openEntryId = null, onOpened = () => {},
@@ -232,6 +218,7 @@ export function TodayTab({
   const [placed, setPlaced] = useState<string | null>(null)
   /* A shared workout opened from someone's week (#94, D N4): the owner's own
      sheet, on its day and on their side, the same sheet as a tap on its row. */
+  const [peopleRevision, refreshPeople] = useState(0)
   const [sheetFor, setSheetFor] = useState<string | null>(null)
   const openShared = (own: any, personId: string) => {
     rememberSide(own.id, personId)
@@ -243,6 +230,7 @@ export function TodayTab({
   return (
     <>
       <DayTitle viewIso={iso} today={today} onChange={setIso} />
+      <WeekStrip entries={entries} value={iso} onChange={setIso} />
 
       <DaySessions plan={plan} entries={entries}
         mainEntry={mainEntry} extraEntries={extraEntries}
@@ -253,7 +241,8 @@ export function TodayTab({
         viewIso={iso} isFuture={isFuture}
         openEntryId={openEntryId || placed}
         onOpened={() => { setPlaced(null); onOpened() }}
-        openSheetId={sheetFor} onSheetOpened={() => setSheetFor(null)}
+        openSheetId={sheetFor} onSheetOpened={() => setSheetFor(null)} onFirstExercise={setSheetFor}
+        onSharedClose={() => refreshPeople(n => n + 1)}
         // The same rows as the + menu (quicklog.tsx), placing on the day being
         // looked at and opening what they placed.
         quick={<QuickLog plan={plan} entries={entries} upsertEntry={upsertEntry} date={iso} onPlaced={setPlaced}
@@ -264,9 +253,6 @@ export function TodayTab({
       {/* Below the day, and compact: how the user arrived, what the services
           recorded that the log lacks, and someone else's day. Each renders
           nothing when it has nothing. */}
-      {!isFuture && <WhoopReadiness date={iso} />}
-      {!isFuture && <WhoopSleep date={iso} />}
-
       {!isFuture && (
         <UnloggedWorkouts plan={plan} entries={entries} iso={iso}
           onLog={logMeasured} onMerge={saveOutputs}
@@ -275,17 +261,20 @@ export function TodayTab({
           split={splitWorkouts} onSplit={splitWorkout} />
       )}
 
+      {!isFuture && <WhoopReadiness date={iso} />}
+      {!isFuture && <WhoopSleep date={iso} />}
+
       {/* The owner's window onto someone else's days, to coach without acting as
           them. Nothing for anyone else, while acting, or with one person. */}
-      <PeopleDays people={planPeople(currentMe())} date={iso} plan={plan}
+      <PeopleDays key={`${iso}-${peopleRevision}`} people={planPeople(currentMe())} date={iso} plan={plan}
         entries={entries} onOpenShared={openShared} />
 
       {/* Nothing logged yet, nothing to chart: a fresh install's calendar was
           one empty square under "0 days on" (#55). */}
       {firstLogged ? (
-        <Card style={{ marginBottom: 0 }}>
+        <Fold summary="Training calendar">
           <LoadCalendar days={calendar} start={firstLogged} end={iso} />
-        </Card>
+        </Fold>
       ) : null}
     </>
   )

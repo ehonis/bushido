@@ -69,7 +69,7 @@ function asItem(field: any, lift: any) {
 const hintFor = (theirs: any[], lift: any) => theirs.find((l) => l.uid === lift.uid && l.key === lift.key)
   || theirs.find((l) => l.key === lift.key) || null
 
-export function LiftLog({ field, out, entries = [], entryId = null, onSave, hints = null, grow = false }: any) {
+export function LiftLog({ field, out, entries = [], entryId = null, onSave, hints = null, grow = false, showLogged = false }: any) {
   const list = liftsIn(out)
   // The out as of the latest render: an Undo lands seconds later, over whatever was logged since.
   const outNow = useRef(out)
@@ -87,7 +87,7 @@ export function LiftLog({ field, out, entries = [], entryId = null, onSave, hint
    */
   const yours: any[] = hints ? liftsIn(hints) : []
   const items = list.map((l: any) => {
-    const item = asItem(field, l)
+    const item = { ...asItem(field, l), showLogged }
     const mine = yours.length ? hintFor(yours, l) : null
     if (!mine) return item
     return { ...item, sets: item.sets.map((s: any, i: number) => ({ ...s, hint: mine.sets?.[i] || mine.sets?.at(-1) || null })) }
@@ -113,7 +113,6 @@ export function LiftLog({ field, out, entries = [], entryId = null, onSave, hint
         // A blank here is `''`, not `null`: that is what is on disk for the lift log.
         blank=""
         addLabel="Add an exercise"
-        note={field.hint}
         onPatch={(uid: any, patch: any) => write(patchLift(field, list, uid, patch))}
         onPatchSet={(uid: any, setId: any, patch: any) => write(setLiftSet(list, uid, Number(setId), patch))}
         onFill={(uid: any, fills: any[]) => write(fillLift(list, uid, fills))}

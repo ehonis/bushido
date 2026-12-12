@@ -25,7 +25,7 @@ import { quickNames, titleOf, nameFor, rename, titleFor } from './lib/naming.js'
 import { GearPicker } from './gearpicker.jsx'
 import { WhoopWorkouts } from './whoop.jsx'
 import { StravaActivities } from './strava.jsx'
-import { dayWords } from './lib/dates.js'
+import { dayWords, localIso } from './lib/dates.js'
 import { isSharedEntry } from './lib/shared.js'
 
 
@@ -538,24 +538,23 @@ function ActivityRow({ field, value, out, onChange }) {
   )
 }
 
+function WorkoutDetails({ fold, children }) {
+  if (!fold) return children
+  return (
+    <details className="workout-details">
+      <summary><Icon name="ChevronRight" size={14} />Workout details</summary>
+      <div className="out-body">{children}</div>
+    </details>
+  )
+}
+
 /**
- * The log form: what was done, how hard, what WHOOP and Strava measured, notes.
- * Always open, and every field saves as it is typed: there is no Save to press.
- *
- * It used to sit folded under a "How did it go?" header that turned into a green
- * "Session logged" once something was filled in, so on a logged session the form
- * the user opened the sheet for was one more tap away (gone 2026-10-25, #41).
- * `bare` (the log feed's sheet) now only drops the divider above it, and
- * `defaultOpen` is accepted and ignored.
- *
- * `hints` and `measured` are for someone else's copy of a shared workout, filled
- * in from the owner's sheet (sharedwith.jsx). `hints` is the owner's own `out`,
- * shown only as placeholders and "you: …" marks, never written; `measured: false`
- * drops WHOOP and Strava, which are the owner's accounts.
+ * Keep the actual set rows in reach. On workouts with exercises, fold the
+ * optional measurements, notes and tools together beneath them.
  */
 export function SessionLog({
   session, entry, entries, onSave, bare = false,
-  hints = null, measured = true, whose = null,
+  hints = null, measured = true, whose = null, children = null,
 }) {
   const declared = session?.outputs || []
   const hasSets = Boolean(session?.logSpec?.exercises?.length)
@@ -593,12 +592,18 @@ export function SessionLog({
   // leaving a mileage on a lifting day for the stats line to report.
   const set = (key, value) => onSave(pruneHidden(session, { ...out, [key]: value }, derive))
 
+  const lifts = fields.filter(f => f.type === 'lifts')
+  const fold = !session?.writesTest && Boolean(entry?.data?.plan || lifts.length || hasSets)
   return (
     <div className={`outlog ${bare ? 'bare' : ''}`}>
-        <div className="out-body">
-          {hasSets && <SetLog session={session} out={out} onSave={onSave} hints={hints} />}
-
-          {fields.map(f => {
+      <div className="out-body">
+        {hasSets && <SetLog session={session} out={out} onSave={onSave} hints={hints} />}
+        {lifts.map(f => (
+          <LiftLog key={f.key} field={f} out={out} entries={entries} entryId={entry?.id}
+            onSave={onSave} hints={hints} grow={!isSharedEntry(entry)} showLogged={entry?.date <= localIso()} />
+        ))}
+        <WorkoutDetails fold={fold}>
+          {fields.filter(f => f.type !== 'lifts').map(f => {
             if (f.type === 'slider') {
               return <Slider key={f.key} field={f} value={out[f.key]} onChange={v => set(f.key, v)} yours={hints?.[f.key]} />
             }
@@ -627,14 +632,6 @@ export function SessionLog({
                   <span>{f.label}<Yours value={hints?.[f.key]} /></span>
                   <input type="checkbox" role="switch" className="switch" checked={Boolean(out[f.key])} onChange={e => set(f.key, e.target.checked)} />
                 </label>
-              )
-            }
-            // Exercises chosen at log time, with their own implement and sets —
-            // the shape the climbing set log cannot hold. See lib/lifts.js.
-            if (f.type === 'lifts') {
-              return (
-                <LiftLog key={f.key} field={f} out={out} entries={entries} entryId={entry?.id}
-                  onSave={onSave} hints={hints} grow={!isSharedEntry(entry)} />
               )
             }
             // A number the app can work out gets it as a PLACEHOLDER — average
@@ -727,7 +724,9 @@ export function SessionLog({
             />
             <PriorNote entries={entries} session={session} excludeId={entry?.id} entry={entry} all whose={whose} />
           </div>
-        </div>
+          {children}
+        </WorkoutDetails>
+      </div>
     </div>
   )
 }

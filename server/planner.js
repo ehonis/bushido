@@ -107,6 +107,17 @@ const BLOCK = {
   additionalProperties: false,
 }
 
+// A suggestion during a session only needs the picker's key and a reason.
+const EXERCISE_SCHEMA = {
+  type: 'object',
+  properties: {
+    exercise: ITEM.properties.exercise,
+    why: { type: 'string', description: 'One sentence on how this complements the work already logged.' },
+  },
+  required: ['exercise', 'why'],
+  additionalProperties: false,
+}
+
 const PLAN_SCHEMA = {
   type: 'object',
   properties: {
@@ -196,8 +207,20 @@ function categoryList(plan) {
 const andList = (names) => (names.length < 2 ? names.join('')
   : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
 
-function systemPrompt({ repoRoot, dataDir, logDir, brainFile, today, plan, name, notes, measurements = true, group = null }) {
+function systemPrompt({ repoRoot, dataDir, logDir, brainFile, today, plan, name, notes, measurements = true, group = null, nextExercise = false }) {
   const data = logDir || dataDir || `${repoRoot}/data`
+  if (nextExercise) {
+    return `Choose ONE next exercise for ${who(name)} during a workout on ${today}.
+Use the live list of exercises and logged set counts in the request. The saved
+log at ${data}/state.json may be behind. Avoid every movement already listed.
+Respect available equipment, injuries and recovery. Assume an ordinary gym
+if no equipment is specified. Never add a fourth hard finger day this week
+or a hard finger day immediately after another.
+${brainFile ? `Check ${brainFile} for training rules and equipment before choosing.` : ''}
+Return one catalog key and one short reason. Leave sets and loads to the athlete.
+${notesSection(name, notes)}
+${liftCatalog(plan)}`
+  }
   const many = Array.isArray(group) && group.length > 1
   const N = many ? andList(group.map(p => who(p.name))) : who(name)
   const Cap = N[0].toUpperCase() + N.slice(1)
@@ -358,7 +381,8 @@ ${group.map(p => notesSection(p.name, p.notes)).filter(Boolean).join('\n')}`
  * ONE session, not three. The time budget is for the whole trip, and the blocks
  * are how the parts are kept apart — which is what `blocks` was always for.
  */
-function userPrompt({ kinds = [], minutes, goal, context }) {
+function userPrompt({ kinds = [], minutes, goal, context, nextExercise = false }) {
+  if (nextExercise) return [goal, context].filter(Boolean).join('\n')
   const list = kinds.filter(Boolean)
   // Nothing picked from the list: what they wrote IS the brief (#59). The model
   // decides the blocks, and the category and activity of each, as it already
@@ -514,7 +538,7 @@ function cliFailure(code, doc, err = '') {
  */
 function planWorkout({
   bin, model, effort, timeoutMs, repoRoot, dataDir, logDir, brainFile, today, plan,
-  kinds = [], minutes, goal, context, revise = null, name, notes, env,
+  kinds = [], minutes, goal, context, revise = null, name, notes, env, nextExercise = false,
   person = null, ownerSources = [], measurements = true, signal = null, group = null,
 }) {
   // Several people (#59): the owner's run, with no one else's space readable by
@@ -533,8 +557,8 @@ function planWorkout({
       '--no-session-persistence',
       // Read-only; too-broad directories refused, secrets denied. See agentflags.js.
       ...plannerFlags({ repoRoot, dataDir: dataDir || path.join(repoRoot, 'data'), brainFile, person, ownerSources, nobody, noPeople }).args,
-      '--append-system-prompt', systemPrompt({ repoRoot, dataDir, logDir, brainFile, today, plan, name, notes, measurements, group }),
-      '--json-schema', JSON.stringify(revise ? REVISE_SCHEMA : PLAN_SCHEMA),
+      '--append-system-prompt', systemPrompt({ repoRoot, dataDir, logDir, brainFile, today, plan, name, notes, measurements, group, nextExercise }),
+      '--json-schema', JSON.stringify(nextExercise ? EXERCISE_SCHEMA : revise ? REVISE_SCHEMA : PLAN_SCHEMA),
     ], { cwd: repoRoot, env: env || process.env, stdio: ['pipe', 'pipe', 'pipe'] })
 
     let out = ''
@@ -560,6 +584,12 @@ function planWorkout({
       if (why) return reject(new Error(why))
       if (!doc) return reject(new Error('the planner did not return JSON'))
       const built = doc.structured_output || safeParse(doc.result)
+      if (nextExercise) {
+        const exercise = liftField(plan)?.exercises?.find(e => e.key === built?.exercise)
+        const why = typeof built?.why === 'string' ? built.why.trim() : ''
+        if (!exercise || !why) return reject(new Error('the planner returned no matching exercise'))
+        return resolve({ plan: { exercise: exercise.key, why }, cost: doc.total_cost_usd ?? null })
+      }
       if (!built || typeof built !== 'object' || !Array.isArray(built.blocks) || !built.blocks.length) {
         return reject(new Error('the planner returned nothing usable'))
       }
@@ -574,7 +604,7 @@ function planWorkout({
     // starts from a plan instead of from a blank page.
     child.stdin.end(revise
       ? revisePrompt({ ...revise, name: group?.length > 1 ? andList(group.map(p => who(p.name))) : name })
-      : userPrompt({ kinds, minutes, goal, context }))
+      : userPrompt({ kinds, minutes, goal, context, nextExercise }))
   })
 }
 
@@ -592,6 +622,6 @@ const readPlanJson = (file) => {
 }
 
 module.exports = {
-  PLAN_SCHEMA, REVISE_SCHEMA, planWorkout, cliFailure, noBlankMemos, systemPrompt, userPrompt, revisePrompt,
+  PLAN_SCHEMA, REVISE_SCHEMA, EXERCISE_SCHEMA, planWorkout, cliFailure, noBlankMemos, systemPrompt, userPrompt, revisePrompt,
   liftField, activityField, readPlanJson, realKeys, noLoads,
 }

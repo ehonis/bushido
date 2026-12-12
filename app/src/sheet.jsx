@@ -25,12 +25,14 @@ import { loggedMinutes } from './lib/minutes.js'
 import { titleFor } from './lib/naming.js'
 import { loggedActivity } from './lib/activities.js'
 import { currentMe } from './lib/whoami.js'
-import { applyOut, applyPlan, canStart, plannedLine, toneFor } from './lib/trainer.js'
+import { applyOut, applyPlan, canStart, autoLogsLift, plannedLine, toneFor } from './lib/trainer.js'
 import { sharePeople, sharedPeopleOn, syncedSides, planShown, ownWordsOn, withStoredWords } from './lib/shared.js'
+import { useNextExercise } from './lib/nextexercise.js'
+import { useSideStatus, visibleSets } from './lib/sidestatus.js'
 import { aiOffered } from './lib/plannerapi.js'
 import {
   PersonSwitch, SharedNote, TheirSide, usePersonCopy, useSide, TogetherPending,
-  ShareChip, SharePanel, useSharing, useSidesDone,
+  ShareChip, SharePanel, useSharing,
 } from './sharedwith.jsx'
 import { usePersonLog } from './trainer.jsx'
 import { DoneChip, useDoneFlip, SheetStart } from './sheetparts.jsx'
@@ -134,15 +136,17 @@ export function SessionSheet({
   const on = people.length ? sharedPeopleOn(entry, me.people).map(p => ({ ...p, tone: toneFor(people, p.id) })) : []
   const [side, setSide] = useSide(entry?.id, on)
   const sidePerson = (side && on.find(p => p.id === side)) || null
-  const theirs = usePersonCopy(sidePerson?.id, sidePerson?.entryId, sidePerson?.name)
+  const sides = useSideStatus(isFuture ? [] : on, sidePerson?.id || null, entry)
+  const theirs = usePersonCopy(sidePerson?.id, sidePerson?.entryId, sidePerson?.name, sides.remember)
+  const suggestion = useNextExercise({ pres, liftField, entries, entryId: entry?.id, partners: sides.partners })
   const theirLog = usePersonLog(sidePerson?.id || null)
+  const theirEntries = theirLog.ready ? theirLog.entries : []
   // The entry as of the latest render, for writes that land after a tap.
   const latestEntry = useRef(entry)
   latestEntry.current = entry
   /* Who is on it, and how: one chip under the title and its panel (sharedwith.jsx, #80). */
   const sharing = useSharing({ entry, opt, me, onSaveEntry, side: sidePerson?.id || null, setSide, theirs,
     touch: () => setDirty(true) })
-  const sidesDone = useSidesDone(isFuture ? [] : on, sidePerson?.id || null, theirs.server)
   /* Their copy, written like `saveOutputs` writes the owner's: the out, and the
      name, level and minutes it implies. Never a test result: that is a separate
      entry, and their log is theirs to keep. */
@@ -182,6 +186,31 @@ export function SessionSheet({
   // copy's, never the owner's over Sam's exercises. Until it is read, the day only.
   const shown = sidePerson ? theirs.entry : entry
   const shownPres = sidePerson ? theirPres : pres
+  const autoLog = Boolean(sidePerson || onSetDone) && !isFuture && autoLogsLift(shown, opt)
+  const flipShown = sidePerson ? flipTheirs : flipMine
+  const skip = autoLog && !isDone(shown) && <button type="button" className="btn quiet" onClick={() => flipShown('skip')}>Skip workout</button>
+  const planNotes = pres?.notes?.length > 0 && (
+    <ul className="plan-notes">
+      {pres.notes.map((n, i) => <li key={i}><Icon name="Info" size={13} /> {n}</li>)}
+    </ul>
+  )
+  const timer = !isFuture && (planned || onLog) && opt.role !== 'rest' && (
+    <div className="list sheet-tools">
+      <button type="button" className="list-row" onClick={() => openTimer(timerRequestFor(opt, entry))}>
+        <Icon name="Timer" size={20} />
+        <span className="list-row-main"><span className="list-row-title">Interval timer</span></span>
+        <span className="list-row-chev"><Icon name="ChevronRight" size={16} /></span>
+      </button>
+    </div>
+  )
+  const log = planned && !isFuture && (
+    <SessionLog session={opt} entry={entry} entries={entries} onSave={save} bare={opt.logFirst}>
+      {planNotes}
+      {timer}
+      {skip}
+    </SessionLog>
+  )
+
   const mins = shown && !shown.deleted ? loggedMinutes(shown, opt) : null
   const timed = mins !== null ? `${mins} min` : null
   const subBits = [
@@ -211,7 +240,7 @@ export function SessionSheet({
   let status = null
   if (sidePerson) {
     const theirsLive = theirs.entry && !theirs.entry.deleted
-    if (!isFuture && theirsLive) status = <DoneChip done={theirDone} whose={sidePerson.name} onToggle={flipTheirs} />
+    if (!isFuture && theirsLive && !autoLog) status = <DoneChip done={theirDone} whose={sidePerson.name} onToggle={flipTheirs} />
     /* Their side starts the same shared workout, on their side of the switcher. */
     if (!isFuture && theirsLive && onStartWorkout && pres && theirPres && runnable(opt, theirPres) && canStart(theirs.entry)) {
       footer = start(sidePerson.id)
@@ -230,7 +259,7 @@ export function SessionSheet({
        declares a timer — what it walks is the prescription on the entry.
        Not "while not done": today's session is done before it starts. */
     const startable = !isFuture && planned && onStartWorkout && runnable(opt, pres) && canStart(entry)
-    if (planned && !isFuture && onSetDone) status = <DoneChip done={done} onToggle={flipMine} />
+    if (planned && !isFuture && onSetDone && !autoLog) status = <DoneChip done={done} onToggle={flipMine} />
     if (startable) footer = start()
   }
   const planTalk = pres && (
@@ -273,7 +302,7 @@ export function SessionSheet({
     >
       {/* Whose copy this sheet is filling in, pinned while the sheet scrolls. Only on a shared workout. */}
       <PersonSwitch on={on} side={sidePerson?.id || null} onSide={setSide}
-        done={isFuture ? null : { '': done, ...sidesDone }} />
+        done={isFuture ? null : sides.done} sets={visibleSets(sides.sets, sidePerson?.id, theirs.entry)} />
       {/* Who is on it and how, behind the chip under the title. Owner-only; see sharedwith.jsx. */}
       {sharing.isOpen && (
         <SharePanel entry={entry} on={on} people={people} busy={sharing.busy} error={sharing.error}
@@ -291,42 +320,16 @@ export function SessionSheet({
       )}
 
       {sidePerson ? (
-        <TheirSide session={opt} copy={theirs.entry} loading={theirs.loading} error={theirs.error}
-          person={sidePerson} ownerOut={entry?.data?.out} onSave={saveTheirs} entries={theirLog.entries}
+        <TheirSide details={skip} session={opt} copy={theirs.entry} loading={theirs.loading} error={theirs.error}
+          person={sidePerson} ownerOut={entry?.data?.out} onSave={saveTheirs} entries={theirEntries}
           /* A planned session is its plan, on their side as on the owner's: the same
              exercises, with their own numbers, and "last time" from THEIR log. */
           plan={theirPres && (
-            <PrescriptionEditor pres={theirPres} liftField={liftField} entries={theirLog.entries} entryId={theirs.entry?.id}
+            <PrescriptionEditor pres={theirPres} liftField={liftField} entries={theirEntries} entryId={theirs.entry?.id}
               categories={thePlan?.quotaCategories || []} onChange={saveTheirPlan} syncedWith={syncedWith} compact
               doing={!isFuture} asWritten={asWritten(theirs.entry)} />
           )} />
       ) : (<>
-      {/*
-        * The "MAIN SESSION" / "ADDED SESSION" strap above the content is gone
-        * (2026-09-21) as bloat. It restated the tag the day list already showed on the row the user
-        * tapped, in the scarcest space on the sheet.
-        */}
-
-      {/*
-        * A card whose form IS the card puts it first and open.
-        *
-        * The workout card's "protocol" is five steps of boilerplate about how to
-        * use the app; the ride the user is logging is the point. Leading with it also
-        * puts the activity row — the one control that changes what the rest of
-        * the form asks — at the top where the user expects it, since the user just picked it
-        * on the way in.
-        */}
-      {opt.logFirst && !isFuture && planned && (
-        <SessionLog session={opt} entry={entry} entries={entries} onSave={save} />
-      )}
-
-      {/*
-        * A PLANNED session shows its own prescription instead of the card's
-        * protocol, because the card has none worth reading — see the `planned`
-        * entry in plan.json. `why` first: it is one paragraph and it is the part
-        * that says what the planner was thinking, which is the thing worth
-        * knowing before you change a number in it.
-        */}
       {pres ? (
         <>
           {/* Still talkable-to after it lands. The thread lives on the entry, so a
@@ -336,48 +339,24 @@ export function SessionSheet({
           <PrescriptionEditor pres={pres} liftField={liftField}
             entries={entries} entryId={entry?.id} categories={thePlan?.quotaCategories || []}
             onChange={(next) => { setDirty(true); onSavePlan?.(latestEntry.current, withStoredWords(latestEntry.current, next)) }} syncedWith={syncedWith} compact
-            doing={doing} asWritten={asWritten(entry)} />
-          {pres.notes?.length > 0 && (
-            <ul className="plan-notes">
-              {pres.notes.map((n, i) => <li key={i}><Icon name="Info" size={13} /> {n}</li>)}
-            </ul>
-          )}
+            doing={doing} asWritten={asWritten(entry)} suggestion={doing && ai && onSavePlan ? suggestion : null} />
+          {isFuture ? planNotes : log}
         </>
-      ) : (
+      ) : opt.logFirst && log ? log : (
         <>
           <p className="rec-dose">{opt.dose}</p>
           <PriorNote entries={entries} session={opt} excludeId={entry?.id} />
-          {/* A climbing card being logged: the log, then the protocol folded (session.jsx, #97 F5). */}
-          {!isFuture && planned && !opt.logFirst && climbLogLeads(opt) ? (<>
-            <SessionLog session={opt} entry={entry} entries={entries} onSave={save} />
+          {log && climbLogLeads(opt) ? (<>
+            {log}
             <SessionAbout session={opt} entries={entries} />
-          </>) : <SessionView key={opt.id} session={opt} entries={entries} />}
+          </>) : (<>
+            <SessionView key={opt.id} session={opt} entries={entries} />
+            {log}
+          </>)}
         </>
       )}
 
-      {/* Declared by the card. See `logFirst` in plan.json and SessionLog. */}
-      {!isFuture && planned && !opt.logFirst && (pres || !climbLogLeads(opt)) && (
-        <SessionLog session={opt} entry={entry} entries={entries} onSave={save} />
-      )}
-
-      {/*
-        * "Log another workout today" came off the sheet on 2026-09-21: the +
-        * button is one tap from here, and a third way in at the bottom of a form
-        * is the kind of thing that made this screen read as a maze.
-        */}
-
-      {/* Any workout can use a clock; a card that declares one offers it as a
-          preset. A tool, so a row at the foot of the sheet rather than a second
-          big button beside the one that matters. */}
-      {!isFuture && (planned || onLog) && opt.role !== 'rest' && (
-        <div className="list sheet-tools">
-          <button type="button" className="list-row" onClick={() => openTimer(timerRequestFor(opt, entry))}>
-            <Icon name="Timer" size={20} />
-            <span className="list-row-main"><span className="list-row-title">Interval timer</span></span>
-            <span className="list-row-chev"><Icon name="ChevronRight" size={16} /></span>
-          </button>
-        </div>
-      )}
+      {!planned && timer}
 
       {renaming && (
         <DetailsSheet session={opt} entry={entry} entries={entries}

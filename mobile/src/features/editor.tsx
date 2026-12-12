@@ -13,9 +13,9 @@ import { Btn, IconBtn, Input, Press } from '../ui/kit'
 import { showMenu, prompt } from '../ui/menu'
 import { impact, tap } from '../ui/haptics'
 import {
-  prescriptionSteps, itemLine, setLine, patchSet, addSet, removeSet, removeItem, patchItem,
+  prescriptionSteps, itemLine, setLine, patchSet, addSet, clearLiftSet, removeSet, removeItem, patchItem,
   patchBlock, appendLift, moveItem, setCircuit, setTiming, circuitTiming,
-  addBlock, renameBlock, noteBlock, removeBlock, moveBlock, tickSet, firstUnticked, splitPrescription,
+  addBlock, renameBlock, noteBlock, removeBlock, moveBlock, tickSet, firstUnlogged, doingFocus, splitPrescription,
 } from '../lib/prescription.js'
 import { removalWords, syncLine } from '../lib/removal.js'
 import { withFills } from '../lib/lifts.js'
@@ -250,12 +250,12 @@ export function addedId(before: any, next: any, blockId: string): string | null 
  * session splits. Shared by the review step and the session sheet.
  *
  * `doing` (#79, D9): the sheet of a planned workout on its day or after. One
- * exercise opens, the first with a set still to do (`firstUnticked`), and the
+ * exercise opens, the first with a set still to do (`firstUnlogged`), and the
  * next opens as it is finished; every set has a ✓ (`tickSet`, the log).
  */
 export function PrescriptionEditor({
   pres, onChange: emit, liftField, entries = [], entryId = null, categories = [], compact = false,
-  canReorder = true, onAddPiece = null, syncedWith = null, doing = false, asWritten = false,
+  canReorder = true, onAddPiece = null, syncedWith = null, doing = false, asWritten = false, suggestion = null,
 }: any) {
   // Every write goes through `onChange`; a removal through `remove`, which offers Undo (#77).
   // `syncedWith`: the other sides of a synced workout, for the toast's line (lib/removal.js).
@@ -272,10 +272,18 @@ export function PrescriptionEditor({
 
   const total = prescriptionSteps(pres).length
   const blocks: any[] = pres.blocks || []
+  // Offer one suggestion where the next lift will land. A circuit's sets
+  // are timed by its own editor, and intervals belong to their own block.
+  const suggestAt = suggestion && blocks.findLast((b: any) => !b.circuit &&
+    b.items.some((it: any) => it.kind === 'lift'))
   // ONE exercise starts open. Planning: the first in the SESSION. Doing: the
   // first with a set still to do, which is where the workout is.
-  const next = doing ? firstUnticked(pres, asWritten) : null
-  const firstItemId = doing ? next : blocks.flatMap((b: any) => b.items || [])[0]?.id || null
+  const [focused, setFocused] = useState(() => doing ? firstUnlogged(pres, asWritten) : null)
+  const next = doing ? doingFocus(pres, focused, asWritten) : null
+  if (next !== focused) setFocused(next)
+  // Open the next unfinished exercise quietly while typing. The scroll
+  // position stays with the active inputs until an explicit navigation.
+  const firstItemId = doing ? firstUnlogged(pres, asWritten, next) : blocks.flatMap((b: any) => b.items || [])[0]?.id || null
 
   const toggleBlock = (id: string) => setShut(s => {
     const n = new Set(s)
@@ -298,6 +306,7 @@ export function PrescriptionEditor({
     const r: any = moveItem(pres, itemId, { block: blockId })
     if (r.pres === pres) return
     setShut(new Set())
+    if (next === itemId) setFocused(r.itemId)
     impact()
     remove(r.pres, `Moved ${it?.name || 'it'} to ${to?.name || 'another block'}`)
   }
@@ -308,6 +317,10 @@ export function PrescriptionEditor({
    * even a run and an empty warm-up (C F14, G F8); a block could not be renamed,
    * given a note, moved or removed. Remove is last and red, and has Undo.
    */
+  const createBlock = () => {
+    impact()
+    regroup(addBlock(pres).pres)
+  }
   const openMenu = (b: any, bi: number, reorder: (() => void) | null) => {
     const lands = () => setTimeout(() => showMenu([
       { label: `${!b.category ? '✓ ' : ''}Part of the workout beside it`, onPress: () => onChange(patchBlock(pres, b.id, { category: null })) },
@@ -327,6 +340,7 @@ export function PrescriptionEditor({
     showMenu([
       { label: 'Rename', onPress: () => { prompt('Rename this block', { defaultValue: b.name }).then((v) => { if (v) onChange(renameBlock(pres, b.id, v)) }) } },
       { label: b.note ? 'Edit the note' : 'Add a note', onPress: () => setNoteFor(b.id) },
+      ...(doing ? [{ label: 'Add a block', onPress: createBlock }] : []),
       ...(reorder ? [{ label: 'Reorder exercises', onPress: reorder }] : []),
       ...(b.items.length && others.length ? [{ label: 'Move an exercise to another block…', onPress: moveOne }] : []),
       ...(bi > 0 ? [{ label: 'Move block up', onPress: () => regroup(moveBlock(pres, b.id, 'up').pres) }] : []),
@@ -363,6 +377,8 @@ export function PrescriptionEditor({
           open={!shut.has(b.id)} onToggle={() => toggleBlock(b.id)}
           menu={menuOf(b, bi)} tag={blockTag(b, pres, categories)} lead={leadOf(b)}
           doing={doing} asWritten={asWritten} focusId={next}
+          revealFocus={bi > 0 || next !== b.items[0]?.id}
+          suggestion={suggestAt === b ? suggestion : null}
           onTick={doing ? (id: string, setId: string, v: boolean) => onChange(tickSet(pres, id, setId, v)) : null}
           /* The hand-built route only. A session the model wrote already has its
              intervals in it, and the place to change one is the card. */
@@ -371,15 +387,18 @@ export function PrescriptionEditor({
                 onAdd={(name, by, unit) => onAddPiece(b.id, name, by, unit)} />
             : null}
           onPatch={(id: string, patch: any) => onChange(patchItem(pres, id, patch))}
-          onPatchSet={(id: string, setId: string, patch: any) => onChange(patchSet(pres, id, setId, patch))}
+          onPatchSet={(id: string, setId: string, patch: any) => onChange(patchSet(pres, id, setId, patch, { entered: doing }))}
           /* "Use last time" (#93): the numbers as targets, in one write, never ticked. */
           onFill={(id: string, fills: any[]) => onChange(patchItem(pres, id, { sets: withFills(itemOf(id)?.sets, fills) }))}
           growFill={!syncedWith?.length}
           onAddSet={(id: string, opts?: { drop?: boolean }) => onChange(addSet(pres, id, opts))}
+          onClearSet={(id: string, setId: string) => remove(clearLiftSet(pres, id, setId), 'Cleared set')}
           onRemoveSet={dropSet}
           onRemove={dropItem}
           onMove={canReorder ? (id: string, dir: number) => {
             const r: any = moveItem(pres, id, dir)
+            if (next === id) setFocused(r.itemId)
+            else if (next === r.itemId) setFocused(id)
             onChange(r.pres)
             return r.itemId
           } : null}
@@ -387,14 +406,16 @@ export function PrescriptionEditor({
              re-mints every id, and the new one is always last in its block. */
           onAdd={(key: string) => {
             const n: any = appendLift(pres, liftField, key, { blockId: b.id, entries, excludeId: entryId })
+            const id = addedId(pres, n, b.id)
+            if (doing && id) setFocused(id)
             onChange(n)
-            return addedId(pres, n, b.id)
+            return id
           }} />
       )))}
-      {/* A block of its own: a finisher, a cool-down. Last, under everything; its
-          name and the rest are its ⋯. */}
-      <Btn kind="quiet" icon="Plus" title="Add a block" style={{ alignSelf: 'flex-start', paddingHorizontal: space[1] }}
-        onPress={() => { impact(); regroup(addBlock(pres).pres) }} />
+      {(!doing || !blocks.length) && (
+        <Btn kind="quiet" icon="Plus" title="Add a block" style={{ alignSelf: 'flex-start', paddingHorizontal: space[1] }}
+          onPress={createBlock} />
+      )}
       {/* Only where there is nothing to be done about it: a session still being
           built is empty because the user has not started. */}
       {!total && !onAddPiece && (

@@ -48,8 +48,10 @@ export function NumInput({ value, onChange, decimal = true, blank = null, onFocu
     onChange(r.value === null ? blank : r.value)
   }
 
+  // React's change event skips retyping the same selected value. The
+  // input event still reports it, so matching the target logs the set.
   return (
     <input type="text" inputMode={decimal ? 'decimal' : 'numeric'} value={text}
-      onChange={change} onBlur={() => setText(shown)} onFocus={selectOnFocus(onFocus)} {...rest} />
+      onInput={change} onBlur={() => setText(shown)} onFocus={selectOnFocus(onFocus)} {...rest} />
   )
 }

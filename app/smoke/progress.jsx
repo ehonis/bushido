@@ -12,9 +12,22 @@ import {
 } from './fixtures.jsx'
 
 /** The chart groups' titles, in page order. */
-const metricsGroups = (t) => [...t.matchAll(/<div class="card progcard"><h2>([^<]*)<\/h2>/g)].map(m => m[1])
+const metricsGroups = (t) => [...t.matchAll(/<h2>([^<]*)<\/h2><\/summary><div class="progcard">/g)].map(m => m[1])
 
 export default [
+  ['ProgressView(an exercise leads with the recorded sets and comparable strength charts)', <ProgressView plan={plan}
+    initialScope={{ ...EMPTY_SCOPE, exercise: 'bench-press' }}
+    entries={[1, 4].map(n => ({
+      kind: 'daily', id: `press-${n}`, date: isoShift(TODAY, -n),
+      data: { optId: 'log-workout', done: true, level: 2, out: { activity: 'lift', lifts: [
+        { key: 'bench-press', name: 'Bench press', sets: [{ reps: 5, weight: 105 + n }] },
+      ] } },
+    }))} />, html => {
+    const t = text(html)
+    if (!/Last sessions/.test(t) || !/1 × 5 @ 106 lb/.test(t)) throw new Error('exercise has no last sets')
+    if (metricsGroups(t)[0] !== 'Strength') throw new Error('strength charts are buried after choosing a lift')
+    if ((t.match(/<details class="card prog-fold" open=""/g) || []).length !== 1) throw new Error('secondary charts should be folded')
+  }],
   ['ProgressView(critical force)', <ProgressView plan={plan} entries={[...rich, ...cfEntries]} />],
   ['ProgressView(legacy entries are not workouts)', <ProgressView plan={plan} entries={LEGACY} />,
     (html) => {
@@ -68,14 +81,15 @@ export default [
       if (/scopebar|scoperow|class="tiles"|class="tile /.test(html)) throw new Error('the old filter card or tiles are back')
       if (/>Since<|>Category<|>Load<|RPE × minutes|Hours</.test(t)) throw new Error('an old label is back')
     }],
-  // "Just one thing" moved from a labelled select in the filter card to a row.
-  ['ProgressView("Just one thing" is a row that opens a list)', <ProgressView plan={plan} entries={rich} />,
+  // Secondary filters stay together behind one disclosure.
+  ['ProgressView("Workout" is a row that opens a list)', <ProgressView plan={plan} entries={rich} />,
     (html) => {
       const t = text(html)
       const row = t.match(/<label class="list-row progpick-row">[^]*?<\/label>/)?.[0] || ''
-      if (!/Just one thing/.test(row)) throw new Error('"Just one thing" is not a row')
+      if (!/<details class="progpick prog-fold"><summary>/.test(t)) throw new Error('the picker should start folded')
+      if (!/Workout/.test(row)) throw new Error('"Workout" is not a row')
       if (!/Any workout/.test(row)) throw new Error('the row should say what is picked')
-      if (!/<select[^>]*aria-label="Just one thing"/.test(row)) throw new Error('the row opens no list')
+      if (!/<select[^>]*aria-label="Workout"/.test(row)) throw new Error('the row opens no list')
       if (/scopesel/.test(html)) throw new Error('the old select is back')
     }],
   /*
@@ -227,9 +241,10 @@ export default [
       data: { slot: 'extra', optId: 'repeaters', level: 4, name: 'Repeaters', minutes: 20, done: true,
         out: { rpe: 7, fingers: 3, sets: { repeaters: [{ reps: 12, weight: 18 }] }, signs: { repeaters: '-' } } } },
   ]} />],
-  ['ProgressView(empty)', <ProgressView plan={plan} entries={[]} />,
+  ['ProgressView(empty)', <ProgressView plan={plan} entries={[]} onLog={noop} />,
     (html) => {
       if (!/class="empty"/.test(html) || !/Nothing logged yet/.test(text(html))) throw new Error('an empty log should say so')
+      if (!/>Log a workout<\/button>/.test(html)) throw new Error('missing action on an empty progress page')
       if (/proghead/.test(html)) throw new Error('zeros and a period switch over nothing')
     }],
   ['ProgressView(one point)', <ProgressView plan={plan} entries={rich.slice(0, 3)} />],

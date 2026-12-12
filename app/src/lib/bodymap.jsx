@@ -92,7 +92,7 @@ export function musclesAcross(field, keys = []) {
  * styles.css, and `npm run palette` does not police them because they are not
  * data-viz roles — if the palette changes, change them here too.
  */
-const BODY = '#272b27'
+const BODY = '#32373a'
 const SECOND = '#5f7a2f'
 const PRIMARY = '#b8f23d'
 

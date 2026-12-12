@@ -528,7 +528,16 @@ export function liftsDone(entry, today = localIso()) {
       if (it?.kind !== 'lift') continue
       // A row with a number logged for an item is that item's log.
       const by = logged.find(l => !used.has(l) && (l?.sets || []).some(numbered) && standsFor(l, it))
-      if (by) { used.add(by); rows.push(by); continue }
+      if (by) {
+        used.add(by)
+        // A mixed workout may be logged partly in the runner and partly
+        // on the sheet. Only add explicitly entered sets the run lacks.
+        const marks = entry.data.run?.sets
+        const fromRunner = !b.circuit && marks && it.sets?.some(s => marks[s.id])
+        const extra = fromRunner && itemRow(b, { ...it, sets: it.sets.filter(s => !marks[s.id]) }, true)
+        rows.push(extra ? { ...by, sets: [...by.sets, ...extra.sets] } : by)
+        continue
+      }
       const row = itemRow(b, it, typedOnly)
       // A BLANK row for it (a circuit's counted exercise, written `{ reps: '' }`
       // a round for them to fill in, §6.5) hides nothing the plan says, but it
@@ -899,6 +908,33 @@ export function liftsLine(out, field = null) {
 
 /** `liftsLine` for what was lifted on an entry (`liftsDone`): its logged rows or its done plan. */
 export const liftedLine = (entry, field = null, today = localIso()) => liftsLine({ [LIFT_FIELD]: liftsDone(entry, today) }, field)
+
+/**
+ * Bubble a few actually lifted movements to the top of the picker. Respect
+ * the same day boundary as Last time and the block's initial group. A typed
+ * search still uses its own relevance order.
+ *
+ * @param {any} field @param {any[]} entries @param {string | null} [entryId]
+ * @param {string | null} [group] @param {string} [today]
+ */
+export function recentExercises(field, entries, entryId = null, group = null, today = localIso()) {
+  const current = entryId && entries.find(e => e?.id === entryId)
+  const history = entries.filter(e => e?.kind === 'daily' && e.date <= today && isDone(e, today) &&
+    e.id !== entryId && (!current || before(e, current)))
+    .sort((a, b) => before(a, b) ? 1 : before(b, a) ? -1 : 0)
+  const recent = new Map()
+  for (const entry of history) {
+    for (const row of liftsDone(entry, today)) {
+      const key = liftKeyOf(row)
+      if (!key || recent.has(key) || !row.sets?.some(numbered)) continue
+      const exercise = exerciseOf(field, key)
+      if (!exercise || (group && exercise.group !== group)) continue
+      recent.set(key, exercise)
+      if (recent.size === 4) return [...recent.values()]
+    }
+  }
+  return [...recent.values()]
+}
 
 /**
  * The last time the user did this exercise, whatever session it was logged on.

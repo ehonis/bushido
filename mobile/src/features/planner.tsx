@@ -35,7 +35,7 @@ import {
 import { usePlan } from '../lib/planctx.jsx'
 import { liftFieldOf } from '../lib/lifts.js'
 import { fromIso, isoShift, dayWords, dayPhrase, dayLong } from '../lib/dates.js'
-import { usePlanFlow, hasWork, dayBounds, DEFAULT_MINUTES } from '../lib/planflow.js'
+import { usePlanFlow, hasWork, dayBounds, DEFAULT_MINUTES, workoutBrief } from '../lib/planflow.js'
 import { ForChoice, ForLine, usePeopleLogs } from './trainer'
 import * as trainerLib from '../lib/trainer.js'
 import { Explain } from './blurb'
@@ -309,7 +309,7 @@ export function groupedKinds(plan: any) {
 
 /**
  * Every kind as an optional chip, folded under one head, open once one is
- * picked: the ask's "Add a kind" and the builder's "Start from". Labels only: a
+ * picked: the ask's "Workout type" and the builder's "Start from". Labels only: a
  * kind's `hint` and `prompt` are written for the model and never reach the
  * hand-built route.
  *
@@ -363,71 +363,61 @@ export function KindChips({ plan, picked = [], setPicked, title, style, onPicked
 
 /* ------------------------------------------------- step: how long, what for */
 
-/**
- * How long, set ONE way (#78): the content's chips, and "Other" for anything
- * else, a box in minutes in the row. A time from an older draft that is not a
- * chip shows as its own chip, picked.
- */
+/** A preset or a custom duration, kept visible even on an older draft. */
 export function MinuteChips({ minutes, setMinutes, chips = DEFAULT_MINUTES }: {
   minutes: number; setMinutes: (m: number) => void; chips?: number[]
 }) {
   const [other, setOther] = useState(false)
-  const listed = chips.includes(minutes)
   return (
-    <View style={st.chiprow}>
-      {chips.map((m: number) => (
-        <Chip key={m} out label={`${m} min`} on={minutes === m && !other} onPress={() => { setOther(false); setMinutes(m) }} />
-      ))}
-      {!listed && !other ? <Chip out label={`${minutes} min`} on onPress={() => setOther(true)} /> : null}
-      {other ? (
-        <View style={st.minOther}>
-          <NumInput value={minutes} decimal={false} accessibilityLabel="How many minutes" autoFocus
-            keyboardType="number-pad" keyboardAppearance="dark" selectTextOnFocus style={st.minOtherIn}
-            onChange={(v: any) => { if (v) setMinutes(Math.min(300, Math.max(5, v))) }} />
-          <T size={font.label} dim>min</T>
-        </View>
-      ) : (
-        <Chip out label="Other" onPress={() => setOther(true)} />
-      )}
+    <View style={{ marginBottom: space[6] }}>
+      <View style={st.durationHead}>
+        {other ? (
+          <View style={st.minOther}>
+            <NumInput value={minutes} decimal={false} accessibilityLabel="How many minutes" autoFocus
+              keyboardType="number-pad" keyboardAppearance="dark" selectTextOnFocus style={st.minOtherIn}
+              onChange={(v: number | null) => { if (v) setMinutes(Math.min(300, Math.max(5, v))) }} />
+            <T size={font.label} dim>min</T>
+          </View>
+        ) : <T tabular size={font.stat} weight={600}>{minutes} min</T>}
+        <Btn kind="quiet" icon={other ? 'Check' : 'Pencil'} title={other ? 'Done' : 'Custom'} onPress={() => setOther(!other)} />
+      </View>
+      <View style={st.minutes}>
+        {chips.map(m => {
+          const selected = minutes === m && !other
+          return (
+            <Press key={m} haptic accessibilityRole="button" accessibilityLabel={`${m} minutes`}
+              accessibilityState={{ selected }} style={[st.preset, selected && st.selectedPreset]}
+              onPress={() => { setOther(false); setMinutes(m) }}>
+              <T tabular dim={!selected} weight={selected ? 600 : 500}>{m}</T>
+            </Press>
+          )
+        })}
+      </View>
     </View>
   )
 }
 
-/**
- * "Write it for me": one box and one button (#59). What they want to do, in
- * their own words, is the whole brief. How long is a row of chips; the day is
- * the ‹ day ›; the kinds are folded optional chips. "Build it myself" is a quiet
- * door at the foot, straight to the editor ("Back to your workout" once one is set aside).
- */
 export function AskStep({
   goal, setGoal, minutes, setMinutes, chips = DEFAULT_MINUTES, plan = null, picked = [], setPicked,
   onGo, onBuild = null, evicts = null, busy = false, head = null, day = null, building = false,
 }: any) {
-  const ready = Boolean(goal.trim() || picked.length)
-
+  const brief = workoutBrief(goal, picked)
   return (
-    // Not ready, it is the neutral kind, as the web's disabled primary: a shape, not a dimmed accent.
-    <StepPage foot={<Btn icon="Sparkles" title="Write it for me" onPress={onGo} kind={ready && !busy ? 'primary' : 'secondary'} disabled={!ready || busy} />}>
+    <StepPage foot={<Btn icon="Sparkles" title={brief.label} onPress={onGo} disabled={busy} />}>
       {head}
-      <View style={st.askblock}>
-        <T size={font.title} weight={600} style={{ marginBottom: space[3] }}>What do you want to do?</T>
-        <Input multiline value={goal} onChangeText={setGoal} style={{ minHeight: 128 }}
-          accessibilityLabel="What do you want to do?"
-          placeholder="Legs, then twenty minutes easy on the bike" />
+      {day ? <View style={{ marginBottom: space[4] }}>{day}</View> : null}
+      <MinuteChips minutes={minutes} setMinutes={setMinutes} chips={chips} />
+
+      <View style={st.durationHead}>
+        <T weight={600}>Focus</T>
+        <T dim size={font.label}>Optional</T>
       </View>
-
-      <View style={st.askblock}>
-        <SectionHeader title="How long?" style={{ marginTop: 0 }} />
-        <MinuteChips minutes={minutes} setMinutes={setMinutes} chips={chips} />
-      </View>
-
-      {day ? <View style={st.askblock}>{day}</View> : null}
-
-      {/* Folded, so the screen is the box and the button; open when something in it is picked. */}
-      <KindChips plan={plan} picked={picked} setPicked={setPicked} title="Add a kind" style={{ marginBottom: space[4] }} />
+      <Input multiline value={goal} onChangeText={setGoal} style={{ marginBottom: space[2] }}
+        accessibilityLabel="Focus, optional" placeholder="Legs, then twenty minutes easy on the bike" />
+      <KindChips plan={plan} picked={picked} setPicked={setPicked} title="Workout type" style={{ marginBottom: space[4] }} />
 
       {onBuild ? (
-        <Btn kind="quiet" icon="ListPlus" title={building ? 'Back to your workout' : 'Build it myself'} onPress={onBuild} style={{ alignSelf: 'flex-start' }} />
+        <Btn kind="secondary" icon="ListPlus" title={building ? 'Back to your workout' : 'Build it myself'} onPress={onBuild} />
       ) : null}
 
       {/* At the cap, the oldest draft not being written makes room. Said before, not after. */}
@@ -983,8 +973,15 @@ const st = StyleSheet.create({
   rowRule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   foldHead: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: TAP },
 
-  askblock: { marginBottom: space[6] },
-  // How long, "Other": a box in minutes in the chip row.
+  durationHead: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2], marginBottom: space[2],
+  },
+  minutes: { flexDirection: 'row', flexWrap: 'wrap', gap: space[1] },
+  preset: {
+    flexBasis: TAP, flexGrow: 1, minHeight: TAP, paddingHorizontal: space[1], justifyContent: 'center', alignItems: 'center',
+    borderRadius: radius.control, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.panel2,
+  },
+  selectedPreset: { borderColor: colors.accentLine, backgroundColor: colors.accentSoft },
   minOther: {
     flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: TAP, paddingLeft: space[1], paddingRight: space[3],
     borderRadius: radius.pill, borderWidth: 1, borderColor: colors.accentLine, backgroundColor: colors.accentSoft,

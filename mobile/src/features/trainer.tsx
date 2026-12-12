@@ -48,7 +48,7 @@ type Side = { id: string | null; name: string; entryId: string | null; tone: num
 
 // Default parameters in the ported JS narrow TypeScript's inference; cast here
 // rather than edit the copied file (mobile/AGENTS.md).
-const { applyRun, applyOut, applyDone, applyPlan, canStart, dayOf, dayRow, runKind, plannedLine, toneFor, toggleFor, forWords, FOR_ME, ownerEntryFor } = trainerLib as any
+const { applyRun, applyOut, applyDone, applyPlan, canStart, autoLogsLift, dayOf, dayRow, runKind, plannedLine, toneFor, toggleFor, forWords, FOR_ME, ownerEntryFor } = trainerLib as any
 const { togetherSides, togetherWords, togetherNames, togetherPref, saveTogetherPref, shareCircuit, notePending, pendingFor, retryPending } = trainerLib as any
 
 /** Who a plan is for (lib/trainer.js): the owner, and anyone else picked. */
@@ -557,6 +557,7 @@ export function PersonEntrySheet({ person, entryId, menu = [], entries = [], onC
   const today = localIso()
   const live = Boolean(e && !e.deleted)
   const pres = live ? e.data?.plan || null : null
+  const autoLog = autoLogsLift(e, opt, today)
   const future = Boolean(e?.date && e.date > today)
   const start = Boolean(live && kind && canStart(e))
   const by = e ? plannedLine(e, me) : null
@@ -566,7 +567,7 @@ export function PersonEntrySheet({ person, entryId, menu = [], entries = [], onC
   return (
     <Modal title={String(title)} sub={sub} icon="Users" onClose={onClose}
       /* A day still to come has no done state to flip, as on the owner's sheet. */
-      status={live && !future ? <DoneChip done={isDone(e)} whose={person.name} onToggle={flip} /> : null}
+      status={live && !future && !autoLog ? <DoneChip done={isDone(e)} whose={person.name} onToggle={flip} /> : null}
       footer={start ? <SheetStart label={(runOf as any)(e)?.startedAt ? 'Carry on' : 'Start workout'} onStart={() => setRunning(true)} /> : null}>
       <View style={[st.forLine, { borderLeftColor: toneColor(tone) }]}>
         <Avatar name={person.name} tone={tone} size={22} />
@@ -577,6 +578,7 @@ export function PersonEntrySheet({ person, entryId, menu = [], entries = [], onC
       {e?.deleted ? <Sub>{`This session is not in ${person.name}’s log any more.`}</Sub> : opt || copy.loading ? (
         <TheirSide session={opt} copy={e} loading={copy.loading} error={copy.error} person={person} entries={entries}
           onSave={(out: any) => copy.update((cur: any) => applyOut(cur, opt, out))}
+          details={autoLog && !isDone(e, today) ? <Btn kind="quiet" title="Skip workout" onPress={() => flip('skip')} /> : null}
           plan={pres ? (
             <PrescriptionEditor pres={pres} liftField={liftField} entries={entries} entryId={e?.id}
               categories={thePlan?.quotaCategories || []} compact

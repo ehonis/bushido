@@ -1,210 +1,63 @@
-/*
- * The log: every workout, newest first. (app/src/log.jsx)
- *
- * Rebuilt 2026-09-15. The climbing-only quick-log is gone rather than moved:
- * bodyweight is on the profile and a max hang is logged by the session that IS
- * that test. A second way in was a second thing to keep honest. Charts moved to
- * their own tab — they answer a different question.
- *
- * THE FEED IS WORKOUTS, not entries. Bodyweight, notes, tests and skips are all
- * real entries and none of them belongs in a list of things the user did.
- *
- * Since wave 2 (issue #43) it is one card per DAY with each workout a row: name,
- * one line of time and distance, a chevron. The row opens the sheet; gear, effort
- * and WHOOP/Strava are read there, not repeated on every row.
- *
- * Since #81 the filter asks what Progress asks: the kind of thing first
- * (lib/scope.js), the plan's categories inside it, and under Climbing a whole
- * grade. A climbing row says what was climbed (lib/grades.js `climbLine`).
- *
- * Native: a row swipes left to remove it (through the same confirmation the
- * sheet's bin uses), and tapping opens the session as a page sheet.
- */
-import React, { useMemo, useRef, useState } from 'react'
+/* app/src/log.jsx. A row swipes to remove, a tap opens the same sheet as Today. */
+import React, { useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable'
-import { colors, font, radius, space } from '../theme'
+import { colors, font, radius, space, TAP } from '../theme'
 import { T } from '../ui/Text'
-import { Btn, Chip, Divider, Empty, Press, Row, SectionHeader, s as kit } from '../ui/kit'
+import { Btn, Chip, Divider, Empty, Input, Press, Row, s as kit } from '../ui/kit'
 import { confirm, showMenu } from '../ui/menu'
 import { impact, tap } from '../ui/haptics'
 import { Icon } from '../lib/icons'
-import { restStats } from '../lib/stats.js'
-import { optFor } from '../lib/menu.js'
 import { SessionSheet } from './sheet'
-import { isDone, isTraining } from '../lib/store.js'
-import { loggedMinutes } from '../lib/minutes.js'
-import { fromIso, localIso, dayWords } from '../lib/dates.js'
-import { categoryOf, disciplineOf } from '../lib/category.js'
-import { loggedActivity } from '../lib/activities.js'
-import { titleFor } from '../lib/naming.js'
+import { localIso, dayWords } from '../lib/dates.js'
 import { sessionOps } from '../lib/sessionops.js'
 import { pushToast } from '../lib/toast'
-import { withLine } from '../lib/shared.js'
-import { plannedLine } from '../lib/trainer.js'
-import { currentMe } from '../lib/whoami.js'
-import { climbLine, bandsOf, bandLabel } from '../lib/grades.js'
-import { ACTIVITY_SCOPES, activityScopeOf } from '../lib/scope.js'
+import { useLogFeed } from '../lib/feed.js'
 import { ChipRow, ScreenTitle, SubFilter, SubChip, subFilterLabel } from './filters'
 import { Explain } from './blurb'
-
-const todayIso = () => (localIso as any)()
-
-const fmt1 = (n: number) => Math.round(n * 10) / 10
 
 // The copy of the sheet's delete confirmation, shared with the swipe so both
 // ways out say the same thing.
 const DELETE_LABEL = 'Delete this workout'
 const DELETE_BODY = 'It goes out of the log, out of your training load and off the streak. The measurement it carries goes with it.'
 
-/** A day's header: "Today", "Yesterday", then "Fri, Oct 23": the app's one way to write a day (lib/dates.js). */
-const dayLabel = (iso: string, today: string) => dayWords(iso, today)
-
-/**
- * The one line under a workout's name: how long, then how far, as on Today's
- * rows. Effort is in the sheet; on a row it was a bare "RPE 5".
- */
-function statsOf(entry: any, opt: any) {
-  const out = entry.data?.out || {}
-  const st: string[] = []
-  // Typed or measured only, as Today's rows (lib/minutes.js); never the card's estimate.
-  const mins = (loggedMinutes as any)(entry, opt)
-
-  if (mins !== null) st.push(`${mins} min`)
-  // What was climbed, said once: the count and the hardest send (lib/grades.js).
-  const climbed = opt ? (climbLine as any)(opt, out) : ''
-  if (climbed) st.push(climbed)
-  if (Number(out.distance) > 0) st.push(`${fmt1(Number(out.distance))} mi`)
-  if (Number(out.poolDistance) > 0) st.push(`${Math.round(Number(out.poolDistance))} yd`)
-  const lifts = Array.isArray(out.lifts) ? out.lifts.length : 0
-  if (lifts) st.push(`${lifts} exercise${lifts === 1 ? '' : 's'}`)
-  return st
-}
-
-/**
- * What a workout is called on its row. The card's own name is the button that
- * made it ("Log a workout"), so one with no activity picked yet is a workout.
- */
-function rowName(opt: any, entry: any) {
-  if (!opt) return entry.data?.name || 'Workout'
-  const name = (titleFor as any)(opt, entry.data?.out, entry.data?.plan)
-  return opt.categoryFrom === 'activity' && name === opt.name ? 'Workout' : name
-}
-
 export function LogTab({ plan, entries, upsertEntry, deleteEntry, onLog }: any) {
-  const today = todayIso()
-  // What the feed is narrowed to: the activity, a category inside it, a grade.
-  const [filter, setFilter] = useState<{ activity: string | null; category: string | null; band: string | null }>(
-    { activity: null, category: null, band: null })
-  /*
-   * WHICH workout is open, never a copy of it. Holding the row object meant the
-   * sheet rendered a SNAPSHOT: a rename saved, and the header, the chip's own
-   * pressed state and the way back all still described the entry as it had been.
-   * A component holding a copy of a synced entry is a component showing the past.
-   */
   const [openId, setOpenId] = useState<string | null>(null)
-
-  const menu = plan?.dailyMenu || []
-  // Today's operations (lib/sessionops.js). `undoIcon` null: the host draws Retry's arrow only.
   const ops: any = (sessionOps as any)({ plan, entries, upsertEntry, deleteEntry, toast: pushToast, undoIcon: null })
-
-  /*
-   * Workouts only, newest first. A logged REST day is kept — "I deliberately did
-   * nothing on Tuesday" is a fact about the week, not a gap.
-   */
-  const workouts = useMemo(() => entries
-    .filter((e: any) => e.kind === 'daily' && !e.deleted && e.date && isDone(e))
-    .map((e: any) => {
-      const opt = (optFor as any)(menu, e.data?.optId) || null
-      // The ACTIVITY's icon, not the card's: the workout card is one container
-      // for ninety-one sports and its own icon is a generic squiggle.
-      const act = opt ? (loggedActivity as any)(opt, e.data?.out) : null
-      return {
-        entry: e,
-        opt,
-        name: rowName(opt, e),
-        icon: act?.icon || opt?.icon || 'Activity',
-        category: (categoryOf as any)(e, menu),
-        discipline: (disciplineOf as any)(e, menu),
-        rest: Number(e.data?.level) === 0 || opt?.role === 'rest',
-        // The first question (lib/scope.js); a rest day is none of them.
-        activity: Number(e.data?.level) === 0 || opt?.role === 'rest' ? null : (activityScopeOf as any)(e, plan),
-        bands: opt ? ((bandsOf as any)(opt, e.data?.out) as string[]) : [],
-        // Logged as activity rather than training — a commute, an errand on the
-        // bike. Its miles count; its load does not, so the card says so.
-        casual: !isTraining(e),
-        // A workout done together: "with Sam" (or, in Sam's log, "with Alex"). lib/shared.js.
-        with: (withLine as any)(e, currentMe().people),
-        // A session the owner planned for this person: "planned by Alex". lib/trainer.js.
-        by: (plannedLine as any)(e, currentMe()),
-      }
-    })
-    .sort((a: any, b: any) => String(b.entry.date).localeCompare(String(a.entry.date)) ||
-                              String(b.entry.id).localeCompare(String(a.entry.id))),
-    [entries, menu, plan])
-
-  // Only offer filters that would actually match something. A row of chips where
-  // half return nothing is a row of chips that teaches you not to use it.
-  const allCats = useMemo(() => {
-    const live = new Set(workouts.map((w: any) => w.category).filter(Boolean))
-    return (plan?.quotaCategories || []).filter((c: any) => live.has(c.key))
-  }, [workouts, plan])
-
-  const acts = useMemo(
-    () => ACTIVITY_SCOPES.filter((a) => workouts.some((w: any) => w.activity === a.key)),
-    [workouts])
-  // The second level sits under the activity picked, or under the only one logged.
-  const within = filter.activity || (acts.length === 1 ? acts[0].key : null)
-  const cats = useMemo(() => {
-    if (!within) return []
-    const live = new Set(workouts.filter((w: any) => w.activity === within).map((w: any) => w.category).filter(Boolean))
-    return allCats.filter((c: any) => live.has(c.key))
-  }, [workouts, allCats, within])
-  // Grades: boulders, then routes, easiest first, each only once something is graded at it.
-  const bands = useMemo(() => {
-    if (within !== 'climbing') return []
-    const keys = new Set<string>(workouts.flatMap((w: any) => w.bands))
-    return [...keys].map((k) => {
-      const [scale, b] = k.split(':')
-      return { value: k, scale, band: Number(b), label: (bandLabel as any)(scale, Number(b)) as string }
-    }).sort((a, b) => a.scale.localeCompare(b.scale) || a.band - b.band)
-  }, [workouts, within])
-
-  const narrowed = Boolean(filter.activity || filter.category || filter.band)
-  const shown = workouts.filter((w: any) =>
-    (!filter.activity || w.activity === filter.activity) &&
-    (!filter.category || w.category === filter.category) &&
-    (!filter.band || w.bands.includes(filter.band)))
-  const everything = () => setFilter({ activity: null, category: null, band: null })
-  const pickActivity = (key: string) => setFilter((f) => ({ activity: f.activity === key ? null : key, category: null, band: null }))
+  const { today, workouts, acts, within, cats, bands, filter, change, pickActivity,
+    narrowed, hasShared, everything, days, showMore } = useLogFeed(plan, entries)
+  const open = openId ? workouts.find((w: any) => w.entry.id === openId) : null
   const pickBand = () => showMenu([
-    { label: 'Any grade', onPress: () => setFilter((f) => ({ ...f, band: null })) },
-    ...bands.map((b) => ({ label: b.label, onPress: () => setFilter((f) => ({ ...f, band: b.value })) })),
+    { label: 'Any grade', onPress: () => change({ band: null }) },
+    ...bands.map(b => ({ label: b.label, onPress: () => change({ band: b.value }) })),
   ], { title: 'Grade' })
-
-  // Re-derived on every render, so a save inside the sheet is on screen at once.
-  const open = openId ? workouts.find((w: any) => w.entry.id === openId) || null : null
-
-  // Grouped by date, so a day that held three workouts reads as one day.
-  const days = useMemo(() => {
-    const m = new Map<string, any[]>()
-    for (const w of shown) {
-      if (!m.has(w.entry.date)) m.set(w.entry.date, [])
-      m.get(w.entry.date)!.push(w)
-    }
-    return [...m.entries()]
-  }, [shown])
-
-  const catName = (key: string) => allCats.find((c: any) => c.key === key)?.name || null
 
   return (
     <>
-      <ScreenTitle>Log</ScreenTitle>
-      {/* "All" and the kinds of thing actually logged, one row that scrolls
-          sideways (#97). No counts: a number in a chip read as part of its name. */}
+      <View style={st.title}>
+        <ScreenTitle>Log</ScreenTitle>
+        {hasShared && (
+          <Press haptic onPress={() => change({ shared: !filter.shared })} style={st.shared}
+            accessibilityRole="button" accessibilityState={{ selected: filter.shared }}>
+            <Icon name="Users" size={18} color={filter.shared ? colors.accent : colors.inkDim} />
+            <T size={font.label} weight={600} color={filter.shared ? colors.accent : colors.inkDim}>Shared</T>
+            {filter.shared && <Icon name="Check" size={16} color={colors.accent} />}
+          </Press>
+        )}
+      </View>
+      {workouts.length > 0 && (
+        <View style={st.search}>
+          <Input value={filter.query} onChangeText={query => change({ query })} style={st.field}
+            autoCorrect={false} autoCapitalize="none" returnKeyType="search" clearButtonMode="always"
+            accessibilityLabel="Search your log" placeholder="Workout, exercise or person" />
+          <View pointerEvents="none" style={st.searchIcon}>
+            <Icon name="Search" size={18} color={colors.inkDim} />
+          </View>
+        </View>
+      )}
       {acts.length > 1 && (
         <ChipRow style={st.filters}>
-          <Chip small label="All" on={!narrowed} onPress={everything} />
+          <Chip small label="All" on={!narrowed} onPress={() => pickActivity(null)} />
           {acts.map((a) => (
             <Chip key={a.key} small label={a.name} on={filter.activity === a.key} onPress={() => pickActivity(a.key)} />
           ))}
@@ -215,7 +68,7 @@ export function LogTab({ plan, entries, upsertEntry, deleteEntry, onLog }: any) 
         <SubFilter label={subFilterLabel(acts.find((a: any) => a.key === within)?.name)}>
           {cats.map((c: any) => (
             <SubChip key={c.key} label={c.name} on={filter.category === c.key}
-              onPress={() => setFilter((f) => ({ ...f, category: f.category === c.key ? null : c.key }))} />
+              onPress={() => change({ category: filter.category === c.key ? null : c.key })} />
           ))}
         </SubFilter>
       )}
@@ -225,7 +78,7 @@ export function LogTab({ plan, entries, upsertEntry, deleteEntry, onLog }: any) 
           <Row label="Grade" value={bands.find((b) => b.value === filter.band)?.label || 'Any grade'} onPress={pickBand} />
         </View>
       )}
-      {narrowed && !shown.length && workouts.length > 0 ? (
+      {!days.length && workouts.length > 0 ? (
         <Empty>
           <T size={font.body} dim align="center">Nothing logged for that</T>
           <Btn kind="secondary" title="Show everything" onPress={everything} />
@@ -243,12 +96,12 @@ export function LogTab({ plan, entries, upsertEntry, deleteEntry, onLog }: any) 
       {/* One card per day, its workouts as rows (wave 2): a row opens the sheet. */}
       {days.map(([date, list], di) => (
         <View key={date} style={di > 0 ? st.dayNext : null}>
-          <SectionHeader title={dayLabel(date, today)} style={st.dayHead} />
+          <T size={font.label} weight={600} dim accessibilityRole="header" style={st.dayHead}>{dayWords(date, today)}</T>
           <View style={st.dayCard}>
             {list.map((w: any, i: number) => (
               <React.Fragment key={w.entry.id}>
                 {i > 0 ? <Divider /> : null}
-                <LogRow w={w} cat={catName(w.category)}
+                <LogRow w={w}
                   onOpen={() => { if (w.opt) setOpenId(w.entry.id) }}
                   onRemove={deleteEntry ? () => ops.removeSession(w.entry) : null} />
               </React.Fragment>
@@ -256,6 +109,8 @@ export function LogTab({ plan, entries, upsertEntry, deleteEntry, onLog }: any) 
           </View>
         </View>
       ))}
+
+      {showMore && <Btn kind="secondary" title="Show earlier days" onPress={showMore} style={st.earlier} />}
 
       {open?.opt && (
         <LogSheet opt={open.opt} entry={open.entry} entries={entries} ops={ops} upsertEntry={upsertEntry}
@@ -293,19 +148,11 @@ export function LogSheet({ opt, entry, entries, ops, upsertEntry, rest = false, 
 }
 
 /** One workout row; swipes left to reveal Remove. */
-function LogRow({ w, cat, onOpen, onRemove }: {
-  w: any; cat: string | null; onOpen: () => void; onRemove: (() => void) | null
+function LogRow({ w, onOpen, onRemove }: {
+  w: any; onOpen: () => void; onRemove: (() => void) | null
 }) {
   const ref = useRef<SwipeableMethods>(null)
-  const stats: string[] = w.rest ? (restStats as any)(w.entry, w.opt) : statsOf(w.entry, w.opt)
-  // The category only where it says something the name does not.
-  const meta = [
-    !w.rest && cat && cat.toLowerCase() !== String(w.name).toLowerCase() ? cat : null,
-    ...stats,
-    w.casual ? 'just miles' : null,
-  ].filter(Boolean).join(' · ')
-  const people = [w.with, w.by].filter(Boolean).join(' · ')
-
+  const { meta, people, detail } = w
   const remove = async () => {
     const ok = await confirm(`${DELETE_LABEL}?`, { message: DELETE_BODY, confirmLabel: 'Remove' })
     if (ok) { impact(); onRemove?.() } else ref.current?.close()
@@ -313,14 +160,17 @@ function LogRow({ w, cat, onOpen, onRemove }: {
 
   const row = (
     <Press onPress={() => { if (w.opt) { tap(); onOpen() } }} disabled={!w.opt} accessibilityRole="button"
-      accessibilityLabel={[w.name, meta].filter(Boolean).join(', ')} style={[kit.row, st.row]}>
+      accessibilityLabel={[w.name, meta, people, ...detail].filter(Boolean).join(', ')} style={[kit.row, st.row]}>
       {/* The row's own ink, as the kit's Row: the accent is for the + on this screen. */}
       <Icon name={w.icon} size={20} color={colors.inkDim} />
       <View style={st.main}>
-        <T size={font.body} weight={500} numberOfLines={1}>{w.name}</T>
+        <T size={font.body} weight={600} numberOfLines={2}>{w.name}</T>
         {meta ? <T size={font.label} dim tabular>{meta}</T> : null}
         {/* A workout done together, or one the owner planned for this person. */}
-        {people ? <T size={font.caption} dim>{people}</T> : null}
+        {people ? <T size={font.label} dim>{people}</T> : null}
+        {detail.map((line: string, i: number) => (
+          <T key={i} size={font.label} tabular color={colors.accent}>{line}</T>
+        ))}
       </View>
       {w.opt ? <Icon name="ChevronRight" size={16} color={colors.inkFaint} /> : null}
     </Press>
@@ -347,19 +197,21 @@ function LogRow({ w, cat, onOpen, onRemove }: {
 }
 
 const st = StyleSheet.create({
+  title: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  shared: { flexDirection: 'row', alignItems: 'center', gap: space[2], minHeight: TAP, marginTop: -space[2] },
+  search: { marginBottom: space[3], justifyContent: 'center' },
+  field: { paddingLeft: space[8] + space[2] },
+  searchIcon: { position: 'absolute', left: space[3] },
+  earlier: { marginTop: space[4] },
   filters: { marginBottom: space[2] },
   gradeCard: {
     backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.line, borderRadius: radius.card,
     paddingHorizontal: space[4], marginBottom: space[3],
   },
-  dayNext: { marginTop: space[6] },
-  dayHead: { marginTop: 0 },
-  // .card .list: one card per day, the rows inside it divided by hairlines.
-  dayCard: {
-    backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.line, borderRadius: radius.card,
-    paddingHorizontal: space[4], paddingVertical: space[1],
-  },
-  row: { backgroundColor: colors.panel },
+  dayNext: { marginTop: space[4] },
+  dayHead: { marginBottom: space[1] },
+  dayCard: { backgroundColor: colors.panel, borderRadius: radius.card, paddingHorizontal: space[3] },
+  row: { backgroundColor: colors.panel, paddingVertical: space[3] },
   main: { flex: 1, minWidth: 0, gap: 2 },
   swipeDel: {
     width: 88, marginLeft: space[2], marginVertical: space[1], borderRadius: radius.control, backgroundColor: colors.vizCrit,

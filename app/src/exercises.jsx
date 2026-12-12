@@ -39,18 +39,19 @@ import { NumInput, selectOnFocus } from './numinput.jsx'
 import { setFieldsFor, measureOfItem, timeBox, bumpTime } from './lib/prescription.js'
 import { acceptMinutesText, minutesText, numOrNull } from './lib/numtext.js'
 import {
-  searchExercises, implementsFor, lastLift, catalogOf, exerciseOf, muscleName, measureFor,
+  searchExercises, recentExercises, implementsFor, lastLift, catalogOf, exerciseOf, muscleName, measureFor,
   weightModesFor, weightPatch, nextWeightMode, rememberedWeightMode, weightModeWords,
   implementChoices, implementLabel, weightModeOf, weightMeaning, weightUnit, lastTimeFill, lastTimeWhen,
   canDrop, setNumbers, isDropSet, memoText, MEMO_MAX, lastMemo,
   pickerGroupFor, copyDownFills, canCopyDown, unfills, cardIdentity, cardKey,
 } from './lib/lifts.js'
-import { setTicked, setEdited, itemTicked, itemProgress, setHasNumber, doingMove } from './lib/prescription.js'
+import { setLogged, setEdited, itemTicked, itemProgress, setHasNumber, doingMove } from './lib/prescription.js'
 import { ExerciseBody, BodyMap, musclesOf, muscleWords } from './lib/bodymap.jsx'
 import { HowBody } from './howto.jsx'
 import { Popover } from './modal.jsx'
 import { Undo2 } from 'lucide-react'
 import { pushToast, dismissToast } from './lib/toast.js'
+import { NextExercise } from './nextexercise.jsx'
 import { Explain } from './blurb.jsx'
 
 /**
@@ -126,7 +127,7 @@ export function TimeInput({ value, onChange, blank = null, placeholder = '—', 
   const ph = numOrNull(placeholder) === null ? placeholder : minutesText(placeholder)
   return (
     <input type="text" inputMode="decimal" value={text} placeholder={ph}
-      onChange={change} onBlur={() => setText(shown)} onFocus={selectOnFocus(onFocus)} {...rest} />
+      onInput={change} onBlur={() => setText(shown)} onFocus={selectOnFocus(onFocus)} {...rest} />
   )
 }
 
@@ -330,19 +331,30 @@ export function ExerciseSheet({ field, exercise, name = null, onClose, onAdd = n
  * one on; tapping it again is the whole catalog. The search box takes the
  * keyboard only where there is a real one: on a phone it covered the list.
  */
-export function ExercisePicker({ field, onPick, onClose, group = null }) {
+export function ExercisePicker({ field, onPick, onClose, group = null, entries = [], entryId = null }) {
   const [q, setQ] = useState('')
+  const [limit, setLimit] = useState(24)
+  const list = useRef(null)
   const { exercises, groups } = catalogOf(field)
   // A tapped group chip is that group exactly; typing makes it a search again.
   const [chip, setChip] = useState(group && groups.includes(group) ? group : null)
-  const hits = useMemo(() => searchExercises(field, chip ? '' : q, { limit: 24, group: chip }), [field, q, chip])
+  // Start the horizontal list at the selected block's group, so the
+  // filter can always be found and cleared without scrolling.
+  useEffect(() => { if (list.current) list.current.scrollTop = 0 }, [chip, q])
+  const browse = group && groups.includes(group) ? [group, ...groups.filter(g => g !== group)] : groups
+  const recent = useMemo(() => q.trim() ? [] : recentExercises(field, entries, entryId, chip),
+    [field, entries, entryId, chip, q])
+  const hits = useMemo(() => {
+    const found = searchExercises(field, q, { limit: exercises.length, group: chip })
+    return [...recent, ...found.filter(ex => !recent.includes(ex))]
+  }, [field, q, chip, exercises.length, recent])
   // "What is this?" before adding it (issue #63): the sheet, with Add in its foot.
   const [about, setAbout] = useState(null)
 
   return (
     <div className="expick">
       <div className="expick-head">
-        <input autoFocus={finePointer()} value={q} onChange={e => { setQ(e.target.value); setChip(null) }}
+        <input autoFocus={finePointer()} value={q} onChange={e => { setQ(e.target.value); setChip(null); setLimit(24) }}
           aria-label="Search for an exercise"
           placeholder={`search ${exercises.length} exercises…`} />
         {onClose && (
@@ -352,27 +364,35 @@ export function ExercisePicker({ field, onPick, onClose, group = null }) {
 
       {!q.trim() && groups.length > 0 && (
         <div className="expick-groups" role="group" aria-label="Browse by group">
-          {groups.map(g => (
+          {browse.map(g => (
             <button key={g} type="button" className={`implchip ${chip === g ? 'on' : ''}`} aria-pressed={chip === g}
-              onClick={() => setChip(chip === g ? null : g)}>{g}</button>
+              onClick={() => { setChip(chip === g ? null : g); setLimit(24) }}>{g}</button>
           ))}
         </div>
       )}
 
-      <div className="expick-list">
-        {hits.map(ex => (
-          <div key={ex.key} className="expick-line">
-            <button className="expick-row" onClick={() => onPick(ex.key)}>
-              <ExerciseBody field={field} exercise={ex.key} name={ex.name} size={26} />
-              <span>{ex.name}</span>
-              {ex.group && <span className="sub">{ex.group}</span>}
-            </button>
-            <button type="button" className="iconbtn expick-about" onClick={() => setAbout(ex.key)}
-              aria-label={`What is ${ex.name}?`}>
-              <Icon name="Info" size={18} />
-            </button>
-          </div>
+      <div className="expick-list" ref={list}>
+        {hits.slice(0, limit).map((ex, index) => (
+          <Fragment key={ex.key}>
+            {recent.length > 0 && (index === 0 || index === recent.length) && (
+              <h3 className="expick-heading">{index === 0 ? 'Recent' : chip || 'All exercises'}</h3>
+            )}
+            <div className="expick-line">
+              <button className="expick-row" onClick={() => onPick(ex.key)}>
+                <ExerciseBody field={field} exercise={ex.key} name={ex.name} size={26} />
+                <span>{ex.name}</span>
+                {ex.group && <span className="sub">{ex.group}</span>}
+              </button>
+              <button type="button" className="iconbtn expick-about" onClick={() => setAbout(ex.key)}
+                aria-label={`What is ${ex.name}?`}>
+                <Icon name="Info" size={18} />
+              </button>
+            </div>
+          </Fragment>
         ))}
+        {hits.length > limit && (
+          <button type="button" className="btn quiet" onClick={() => setLimit(n => n + 24)}>Show more exercises</button>
+        )}
         {!hits.length && q.trim() && (
           <p className="sub">
             Nothing matches that. Try the movement&rsquo;s other name, or what it works
@@ -494,25 +514,12 @@ function ImplementChips({ liftField, item, entries, entryId, onPatch }) {
 const choosesImplement = (liftField, item) =>
   Boolean(liftField && item.exercise && implementsFor(liftField, item.exercise).length > 1)
 
-/**
- * A set's ✓ in doing mode (#79): "I did this set as it says". Before it is
- * ticked it shows the set's number, so the row needs no number column and the
- * two steppers keep the width; ticked, a check on the accent tint. It writes the
- * same `typed` mark a number typed leaves, plus its own `ticked`
- * (prescription.js `tickSet`), which is the log (D11). 44px, at the row's far
- * end: nothing destructive beside it, and a miss is a tick that taps off again.
- *
- * Three looks (#111): untouched (the number), `edited` (a number typed or
- * stepped: logged, so an accent ring round the number) and ticked (✓). A tap on
- * an edited set ticks it; only a ticked one comes off.
- */
-export function SetTick({ n, on, onToggle, locked = false, empty = false, edited = false, onPrompt = null, drop = false }) {
+// Entered numbers are their own confirmation. Only a prefilled target
+// needs a tap to log it, and that tap can be reversed.
+export function SetTick({ n, on, onToggle, locked = false, empty = false, onPrompt = null, drop = false, current = false }) {
   // A drop set has no number of its own (lib/lifts.js `setNumbers`): ↳ in its place.
   const what = drop ? 'Drop set' : `Set ${n}`
   const face = drop ? <Icon name="CornerDownRight" size={16} /> : n
-  /* A done plan's earlier day (`asWritten`): its sets ARE the log as written,
-     so the mark is read, not toggled; a number changed or a set removed is the
-     correction, as anywhere in the log. */
   if (locked) {
     return (
       <span className={`presc-tick locked${on ? ' on' : ''}`} role="img" aria-label={on ? `${what} done` : `${what}, nothing logged`}>
@@ -524,16 +531,15 @@ export function SetTick({ n, on, onToggle, locked = false, empty = false, edited
      goes to the set's first box instead, which is what it is missing. */
   if (empty && !on) {
     return (
-      <button type="button" className="presc-tick unset" role="checkbox" aria-checked={false} aria-disabled="true"
+      <button type="button" className="presc-tick unset" data-current={current || undefined} role="checkbox" aria-checked={false} aria-disabled="true"
         aria-label={`${what}: type what you did first`} onClick={onPrompt || undefined}>
         <span className="presc-tickn">{face}</span>
       </button>
     )
   }
-  const look = on ? 'on' : edited ? 'edited' : ''
   return (
-    <button type="button" className={`presc-tick ${look}`} role="checkbox" aria-checked={on ? true : edited ? 'mixed' : false}
-      aria-label={on ? `${what} done` : edited ? `${what}: logged as typed. Tick it` : `${what} done`}
+    <button type="button" className={on ? 'presc-tick on' : 'presc-tick'} data-current={current || undefined} role="checkbox" aria-checked={on}
+      aria-label={`${what} done`}
       onClick={() => onToggle(!on)}>
       {on ? <Icon name="Check" size={20} /> : <span className="presc-tickn">{face}</span>}
     </button>
@@ -606,7 +612,7 @@ export function clearLastNote(name, patch, toast = { push: pushToast }, latest =
  */
 export function ExerciseCard({
   item, liftField, entries = [], entryId = null, defaultOpen = false, defaultEditing = false, blank = null,
-  onPatch, onPatchSet, onAddSet, onRemoveSet, onRemove, doing = false, onTick = null, focus = false,
+  onPatch, onPatchSet, onAddSet, onRemoveSet, onClearSet = null, onRemove, doing = false, onTick = null, focus = false, revealOnOpen = false,
   asWritten = false, onFill = null, growFill = false,
 }) {
   const [open, setOpen] = useState(defaultOpen)
@@ -617,8 +623,7 @@ export function ExerciseCard({
   const [choosing, setChoosing] = useState(false)
   // The foot's Note asked for a box on a card with no note yet.
   const [noting, setNoting] = useState(false)
-  // The next exercise to do opens as the last one is ticked off.
-  useEffect(() => { if (focus) setOpen(true) }, [focus])
+  useEffect(() => { if (doing && defaultOpen) setOpen(true) }, [doing, defaultOpen])
   /*
    * EDIT BELONGS TO THE EXERCISE, NOT THE PLACE (#93, A F1). A plan's item ids
    * are positional, so after Remove the next exercise took this card's place
@@ -662,24 +667,31 @@ export function ExerciseCard({
   // A mode other than the default, said under the name, so the summary beside it
   // stays short enough not to squeeze the name on a phone.
   const modeWords = item.kind === 'lift' ? weightModeWords(liftField, item) : null
-  const ticking = doing && onTick
-  // In the log, ticked or edited: the Today row's count too (`itemProgress`, #111).
-  const ticks = ticking ? itemProgress(item, asWritten).done : 0
-  const finished = ticking && itemTicked(item, asWritten)
-  const line = ticking && ticks && !finished
-    ? [`${ticks} of ${item.sets.length} done`, item.line].filter(Boolean).join(' · ')
+  const ticking = Boolean(doing && onTick)
+  // Free-form rows are the log itself. Every filled row gets the same
+  // passive check as an entered set on a plan.
+  const showChecks = ticking || item.showLogged
+  const readAsLogged = asWritten || item.showLogged
+  const logged = showChecks ? itemProgress(item, readAsLogged).done : 0
+  const allLogged = logged > 0 && logged === item.sets.length
+  const line = logged && !allLogged
+    ? [`${logged} of ${item.sets.length} done`, item.line].filter(Boolean).join(' · ')
     : item.line
-  /* Doing mode moves on with the workout (#94, B F2, lib/prescription.js
-     `doingMove`): finished, this card folds; next, it opens and comes into view. */
+  // Show completion immediately, but keep the card and keyboard open
+  // for the next digit or field. Only explicit taps can auto-fold it.
+  const finished = ticking && itemTicked(item, asWritten)
   const root = useRef(null)
-  const was = useRef({ finished, focus })
+  // A new card, or a sheet resumed partway through, can open below
+  // several screens of completed exercises.
+  const was = useRef({ finished, focus: revealOnOpen ? false : focus })
   useEffect(() => {
     const move = doingMove(was.current, { finished, focus })
     was.current = { finished, focus }
     if (!ticking) return undefined
     if (move.fold) setOpen(false)
     if (!move.reveal) return undefined
-    const t = setTimeout(() => root.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 60)
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    const t = setTimeout(() => root.current?.scrollIntoView?.({ block: 'start', behavior: reduce ? 'instant' : 'smooth' }), 60)
     return () => clearTimeout(t)
   }, [finished, focus, ticking])
   const fill = onFill && prior && !asWritten ? lastTimeFill(liftField, item, prior, { grow: growFill }) : []
@@ -688,10 +700,17 @@ export function ExerciseCard({
   /* Sets are numbered as working sets; a drop set has no number (lib/lifts.js
      `setNumbers`). A drop is offered under the last set once it holds a number:
      it is done straight after that set, so that is where it is asked for. */
+  const nextSet = defaultOpen && !asWritten ? item.sets.find(s => !setLogged(s)) : null
   const nums = setNumbers(item.sets)
   const dropping = Boolean(onAddSet) && canDrop(item) && !asWritten
   const lastSet = item.sets.at(-1)
   const offerDrop = dropping && Boolean(lastSet) && setHasNumber(lastSet)
+  const dropButton = offerDrop && (
+    <button type="button" className="btn quiet presc-adddrop" onClick={() => onAddSet({ drop: true })}
+      aria-label={`Add a drop set after ${isDropSet(lastSet) ? 'this drop' : `set ${nums.at(-1)}`} of ${item.name}`}>
+      <Icon name="CornerDownRight" size={16} /> Drop set
+    </button>
+  )
   const memo = item.memo || ''
   // The last note left on this exercise (any session before, `lastMemo`), while this one has none of its own.
   const lastNote = useMemo(() => (item.exercise ? lastMemo(entries, item.exercise, entryId) : null), [entries, item.exercise, entryId])
@@ -712,7 +731,7 @@ export function ExerciseCard({
   const hasSwitches = Boolean(flip || meaning || count)
 
   return (
-    <div ref={root} className={`presc-item k-${item.kind || 'lift'}${finished ? ' ticked' : ''}`}>
+    <div ref={root} data-open={open} className={`presc-item k-${item.kind || 'lift'}${allLogged ? ' ticked' : ''}`}>
       {/*
         * The whole head folds the card, as it always has: cards start folded,
         * so this is the tap made most. A movement out of the catalog also has
@@ -732,7 +751,7 @@ export function ExerciseCard({
                 long name wrapped four lines). How far it is leads (#93). */}
             {line && <span className="presc-itemline">{line}</span>}
           </span>
-          {finished && <span className="presc-itemdone" aria-label="All sets done"><Icon name="CircleCheck" size={16} /></span>}
+          {allLogged && <span className="presc-itemdone" aria-label="All sets done"><Icon name="CircleCheck" size={16} /></span>}
           <span className={`alt-chev ${open ? 'open' : ''}`}><Icon name="ChevronDown" size={15} /></span>
         </button>
         {item.exercise && (
@@ -809,6 +828,9 @@ export function ExerciseCard({
                 <div key={s.id} className={isDropSet(s) ? 'presc-editrow drop' : 'presc-editrow'}>
                   <span className="presc-setn">{nums[i] ?? <Icon name="CornerDownRight" size={14} />}</span>
                   <span className="presc-editwhat">{isDropSet(s) ? `Drop · ${setWords(item, s)}` : setWords(item, s)}</span>
+                  {ticking && item.kind === 'lift' && onClearSet && setHasNumber(s) && (
+                    <button type="button" className="btn quiet" onClick={() => onClearSet(s.id)}>Clear</button>
+                  )}
                   <button type="button" className="btn quiet presc-rm" onClick={() => onRemoveSet(s.id)}
                     aria-label={isDropSet(s) ? `Remove drop set` : `Remove set ${nums[i]}`}><Icon name="Trash2" size={16} /> Remove</button>
                 </div>
@@ -821,13 +843,13 @@ export function ExerciseCard({
               </div>
             </div>
           ) : (
-            <div className={ticking ? 'presc-sets doing' : 'presc-sets'}>
+            <div className={showChecks ? 'presc-sets doing' : 'presc-sets'}>
               {item.sets.map((s, i) => (
                 <Fragment key={s.id}>
-                <div className={['presc-set', ticking && setTicked(s, asWritten) ? 'ticked' : '', isDropSet(s) ? 'drop' : ''].filter(Boolean).join(' ')}>
-                  {ticking
-                    ? <SetTick n={nums[i]} drop={isDropSet(s)} on={setTicked(s, asWritten)} locked={asWritten} onToggle={(v) => onTick(s.id, v)}
-                        empty={!setHasNumber(s)} edited={setEdited(s)}
+                <div className={['presc-set', showChecks && setLogged(s, readAsLogged) ? 'ticked' : '', isDropSet(s) ? 'drop' : ''].filter(Boolean).join(' ')}>
+                  {showChecks
+                    ? <SetTick n={nums[i]} drop={isDropSet(s)} on={setLogged(s, readAsLogged)} locked={readAsLogged || setEdited(s)} onToggle={(v) => onTick(s.id, v)}
+                        empty={!setHasNumber(s)} current={s === nextSet}
                         onPrompt={(e) => e.currentTarget.closest('.presc-set')?.querySelector('input')?.focus()} />
                     : <span className="presc-setn" aria-label={isDropSet(s) ? 'Drop set' : undefined}>
                         {nums[i] ?? <Icon name="CornerDownRight" size={14} />}
@@ -861,17 +883,8 @@ export function ExerciseCard({
               ))}
             </div>
           )}
-          {/* A drop set, under the set it drops from (the last, once it holds a
-              number): its own quiet line at the right edge, out of every set row.
-              Lighter weight, straight after, no rest. */}
-          {offerDrop && !editing && (
-            <div className="presc-dropline">
-              <button type="button" className="btn quiet presc-adddrop" onClick={() => onAddSet({ drop: true })}
-                aria-label={`Add a drop set after ${isDropSet(lastSet) ? 'this drop' : `set ${nums.at(-1)}`} of ${item.name}`}>
-                <Icon name="CornerDownRight" size={16} /> Drop set
-              </button>
-            </div>
-          )}
+          {/* While planning, the drop sits alone below its parent set. */}
+          {offerDrop && !editing && !doing && <div className="presc-dropline">{dropButton}</div>}
 
           {/* Add on the left; Edit (where removing lives) on the far right, and in
               Edit nothing destructive takes Add's place: Done editing comes back
@@ -883,16 +896,20 @@ export function ExerciseCard({
               </button>
             ) : (
               <>
-                <button type="button" className="btn quiet" onClick={() => onAddSet()}><Icon name="Plus" size={16} /> Add a set</button>
+                <button type="button" className={doing ? 'btn secondary presc-more-set' : 'btn quiet'} onClick={() => onAddSet()}>
+                  <Icon name="Plus" size={16} /> Add a set
+                </button>
+                {doing && dropButton}
                 {/* The exercise's own note, while it has none (with one, its box is under the head). */}
                 {!memo && !noting && (
-                  <button type="button" className="btn quiet presc-addmemo" onClick={() => { setNoting(true); setOpen(true) }}
+                  <button type="button" className={doing ? 'iconbtn presc-addmemo' : 'btn quiet presc-addmemo'} onClick={() => { setNoting(true); setOpen(true) }}
                     aria-label={`Add a note on ${item.name}`}>
-                    <Icon name="NotebookPen" size={16} /> Note
+                    <Icon name="NotebookPen" size={doing ? 18 : 16} />{!doing && ' Note'}
                   </button>
                 )}
-                <button type="button" className="btn quiet presc-itemedit" onClick={() => setEditing(true)}>
-                  <Icon name="Pencil" size={16} /> Edit
+                <button type="button" className={doing ? 'iconbtn presc-itemedit' : 'btn quiet presc-itemedit'}
+                  aria-label={doing ? `Edit ${item.name}` : undefined} onClick={() => setEditing(true)}>
+                  <Icon name="Pencil" size={doing ? 18 : 16} />{!doing && ' Edit'}
                 </button>
               </>
             )}
@@ -931,7 +948,7 @@ export function copyDownWrite(item, setId, fill, toast = { push: pushToast }, la
 /**
  * Last time, in words (#93): "Last time · Fri, Nov 7 · 3 × 10 @ 90 lb · EZ bar".
  * With blanks it can fill (`lastTimeFill`) it is a button that fills them in one
- * tap ("Use"), the numbers only, never ticked: a set is done when it is ticked.
+ * tap ("Use"). These are targets until entered or accepted.
  * With nothing to fill it is a line you read.
  */
 function LastTime({ prior, onUse = null }) {
@@ -1025,9 +1042,9 @@ export function ExerciseSection({
   title, count, items, liftField, entries = [], entryId = null,
   firstOpenId = null, blank = null, addLabel = 'Add an exercise here',
   open = true, onToggle = null,
-  onPatch, onPatchSet, onAddSet, onRemoveSet, onRemove, onFill = null, growFill = false,
+  onPatch, onPatchSet, onAddSet, onRemoveSet, onClearSet = null, onRemove, onFill = null, growFill = false,
   onMove = null, onAdd = null, extra = null, foot = null, note = null,
-  menu = null, tag = null, lead = null, doing = false, onTick = null, focusId = null, asWritten = false,
+  menu = null, tag = null, lead = null, doing = false, onTick = null, focusId = null, revealFocus = false, asWritten = false, suggestion = null,
 }) {
   const [adding, setAdding] = useState(false)
   const [ordering, setOrdering] = useState(false)
@@ -1045,6 +1062,13 @@ export function ExerciseSection({
 
   const move = (itemId, dir) => setMoved(onMove(itemId, dir))
   const canOrder = Boolean(onMove && items.length > 1)
+  const add = (key) => {
+    setAdded(onAdd(key) || null)
+    setAdding(false)
+  }
+  const progress = doing && !asWritten ? items.map(it => itemProgress(it)) : []
+  const logged = progress.reduce((sum, item) => sum + item.done, 0)
+  const countLabel = progress.length > 1 && count ? `${logged} of ${count}` : count
   // What the block's menu and lead are handed: the way into reorder mode.
   const ctl = { reorder: canOrder ? () => { setOrdering(true); setMoved(null) } : null }
 
@@ -1067,7 +1091,7 @@ export function ExerciseSection({
           */}
         <span className="presc-blockmeta">
           {tag && <span className="presc-blocktag">{tag}</span>}
-          {count != null && <span className="presc-blockn">{count}</span>}
+          {count != null && <span className="presc-blockn">{countLabel}</span>}
           {/*
             * Reorder is per SECTION, because that is the only place an order means
             * anything — on the plan side the warm-up's order and the main block's
@@ -1086,6 +1110,16 @@ export function ExerciseSection({
           {menu && !ordering && menu(ctl)}
         </span>
       </div>
+
+      {progress.length > 1 && (
+        <div className="presc-track" aria-hidden="true">
+          {progress.map(({ done, total }, i) => total > 0 && (
+            <span key={items[i].id} style={{ flex: total }}>
+              <span style={{ width: `${100 * done / total}%` }} />
+            </span>
+          ))}
+        </div>
+      )}
 
       {open && (
         <>
@@ -1112,12 +1146,14 @@ export function ExerciseSection({
             items.map(it => (
               <ExerciseCard key={cardKey(it)} item={it} liftField={liftField}
                 entries={entries} entryId={entryId} blank={blank}
-                defaultOpen={it.id === firstOpenId || it.id === added}
+                defaultOpen={it.id === firstOpenId || (!doing && it.id === added)}
                 doing={doing} asWritten={asWritten} onTick={onTick ? (setId, v) => onTick(it.id, setId, v) : null}
                 focus={Boolean(focusId) && it.id === focusId}
+                revealOnOpen={it.id === added || revealFocus}
                 onPatch={(patch) => onPatch(it.id, patch)}
                 onPatchSet={(setId, patch) => onPatchSet(it.id, setId, patch)}
                 onAddSet={(opts) => onAddSet(it.id, opts)}
+                onClearSet={onClearSet ? (setId) => onClearSet(it.id, setId) : null}
                 onRemoveSet={(setId) => onRemoveSet(it.id, setId)}
                 onRemove={() => onRemove(it.id)}
                 onFill={onFill ? (fills) => onFill(it.id, fills) : null} growFill={growFill} />
@@ -1126,12 +1162,16 @@ export function ExerciseSection({
 
           {onAdd && liftField && !ordering && (
             adding
-              ? <ExercisePicker field={liftField} group={pickerGroupFor(liftField, items, title)}
-                  onPick={(key) => { setAdded(onAdd(key) || null); setAdding(false) }}
+              ? <ExercisePicker field={liftField} group={pickerGroupFor(liftField, items, title)} entries={entries} entryId={entryId}
+                  onPick={add}
                   onClose={() => setAdding(false)} />
               : <button className="presc-add" onClick={() => setAdding(true)}>
                   <Icon name="Plus" size={15} /> <span>{addLabel}</span>
                 </button>
+          )}
+
+          {suggestion && onAdd && !ordering && !adding && (
+            <NextExercise suggestion={suggestion} onAdd={add} />
           )}
 
           {/* Below the catalog, because the catalog answers most of this

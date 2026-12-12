@@ -58,10 +58,10 @@ export function useDoneFlip({ read, write, whose = null, outlives = false }: {
 }) {
   const toast = useRef<number | null>(null)
   useEffect(() => () => { if (!outlives && toast.current != null) dismissToast(toast.current) }, [outlives])
-  return () => {
+  return (action?: 'skip') => {
     const before = read()
     if (!before || before.deleted) return
-    const v = !isDone(before)
+    const v = action === 'skip' ? false : !isDone(before)
     if (v) success(); else tap()
     write(v)
     toast.current = pushToast(`${v ? 'Marked done' : 'Marked undone'}${whose ? ` for ${whose}` : ''}`, 'info', {

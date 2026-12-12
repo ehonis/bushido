@@ -6,20 +6,31 @@ anyone.
 
 ## Your day, and the + button
 
-Three tabs: **Today**, **Log** and **Progress**. Today is **your day**: the day is the
-title, with ‹ › to move between days, and under it one list of the workouts actually on
-it, each with one line of what it was (time · distance, as typed or measured, never the
-card's guess) and its leading icon saying whether it is done. Nothing you did not put there.
+**Today** opens on the current week. Tap a day to see its sessions. A solid dot
+marks a logged day and a hollow dot marks a plan. The arrows move one day at a time.
 
-An empty day says "Nothing logged today" and offers your **three most recent activities**
-as one-tap rows (a fresh install offers the catalog's pinned sports), then **Log a
-workout** for anything else and a quiet **Rest day**. Tapping Run puts a run on the day you
-are looking at, done, and opens it: logging the common case is two taps. Tapping a workout
-opens its sheet, headed by its name, the day and the time: the form is open, everything
-saves as you type, and **Close** is the button at the foot. Removing one shows an **Undo**
-for a few seconds.
+For a session you’re making up as you go, tap **Start lifting**. Pick a partner
+if you’re sharing a phone, then choose your first exercise. That creates a plan
+with one blank set. You can add sets and movements as you go, or switch between
+people to enter each person’s own numbers. Entering reps, weight or time checks
+off the set immediately. You can keep typing or adjust the numbers. To use a
+prefilled set as shown, tap its number. To clear a set, tap the exercise’s
+pencil and choose **Clear**. You can undo a clear. Today takes you straight back to
+either person’s sets. The workout shows the muscles involved and the next
+exercise that still needs numbers.
 
-Everything gets onto the day through the **+ button**, bottom right:
+With AI configured, tap **Suggest next exercise** from your side to get a movement
+and a reason. The planner takes your current exercises, logged set counts and
+recent training into account. With sync on, it also uses the partner’s latest
+confirmed exercise keys and set counts. **Another** asks for a different pick. **Add exercise**
+puts the movement into the workout with a blank set.
+
+**Quick log** offers three recent activities on an empty day, using the catalog’s
+pinned sports to fill gaps. Tap a row to log that activity and open its sheet.
+Use **Log a workout** for other activities or **Rest day** for a day off. Look
+under **Training calendar** for the longer view.
+
+The **+** button opens these actions from any tab.
 
 | | |
 |---|---|
@@ -36,10 +47,11 @@ below). A screen that opens with an argument every morning is a screen you stop 
 
 ### Done by default
 
-A workout is done once its day has arrived. Logging one, planning one for today, a rest day,
-a ride the watch recorded: all of it is done the moment it lands, with nothing to tick. A
-workout planned for a later day shows as planned until that day, then counts as done
-without anything being written. If you skipped it, open it and tap **Mark undone**; it then
+A workout you log for today or earlier counts immediately. A plan counts on its
+day once you log something or start its runner. Today’s lifts count from the
+first set you enter. Tap **Skip workout** at the bottom of a lift to record a
+skipped lift. Entering a set resumes it. Other workouts also offer **Mark done**. After that day
+the app counts it as done by default. If you skipped it, open it and tap **Mark undone**; it then
 stays undone however many days pass, and **Mark done** puts it back. The streak, the load,
 the habit in Totem and every chart read the same rule. The "nice session" notification waits
 until there is something to say: the first set or effort you log, the workout finishing in
@@ -48,8 +60,10 @@ lands, and a planned day arriving at midnight never is.
 
 ## Plan a workout
 
-**+ → Plan a workout.** Say what you want to do, or pick kinds, **as many as you like**, as
-optional chips; a hand-built workout gets one block per kind, in the order you tapped them. A gym trip that is legs, then core, then ten minutes on the
+Open **Plan a workout** on Today or from **+**. With AI available, choose a
+duration and tap **Suggest a workout** for a plan based on recent training.
+You can also describe your focus or pick several options under **Workout type**.
+A hand-built workout gets one block per kind, in the order you tapped them. A gym trip that is legs, then core, then ten minutes on the
 bike is *one* session with three blocks against one time budget for the whole trip. The
 kinds are grouped under section heads (**Lifting**, **Support**, **Endurance** by intent, the
 Swim, Bike and Run catalogs folded, and **Climbing**), because "Power" and "Endurance" are
@@ -293,9 +307,8 @@ Strava.
 
 ## The log
 
-Every workout, newest first: one card per day ("Fri 23 Oct"), each workout a row with its
-time and distance. Tap a row to open it. Filter by **All** or by any category you have
-logged. The charts moved to their own **Progress** tab; they were never history.
+Search by workout, exercise or training partner. **Shared** narrows the results
+to sessions with someone else. Tap a row to open the workout and edit its log.
 
 The old climbing-only quick-log (edge mm, added lb, hang seconds) is gone rather than moved:
 bodyweight has its own quick log here, for any date, and writes the same series the
@@ -303,7 +316,7 @@ charts already use; a max hang is logged by the session that *is* that test.
 
 ## Progress
 
-It opens on the answer: how many workouts and how much time, over 4 weeks / 8 weeks /
+Tap a movement to see its last three sessions. You can also see totals over 4 weeks / 8 weeks /
 6 months / all time. Under that, narrow it by **category**, **just one thing** (a sport or
 a session) or **one lift**, and the charts follow — filtering to running drops every
 climbing chart, filtering to bench press brings up its top set. Charts are titled in plain

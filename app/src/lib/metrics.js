@@ -56,7 +56,7 @@ function entryMinutes(entry, plan) {
 }
 
 /** Is this entry's time only the card's estimate: nothing typed, measured or corrected? */
-function estimated(entry, plan) {
+export function estimated(entry, plan) {
   if (entry.data?.minutesSource === 'typed') return false
   return minutesSourceOf(optOf(plan, entry), entry.data?.out || {}) === 'estimate' &&
     entryMinutes(entry, plan) !== null

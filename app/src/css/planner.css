@@ -54,6 +54,15 @@
 }
 .md a { color: var(--accent); }
 
+/* A single movement in the session editor. The picker stays available while the
+   suggestion loads, and the proposed movement stays out of the set count. */
+.next-ask { width: 100%; }
+.next-exercise { border-top: 1px solid var(--line-strong); padding-top: var(--sp-2); overflow-wrap: anywhere; }
+.next-exercise-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.next-exercise-name { font-size: var(--fs-title); font-weight: 600; }
+.next-exercise p { color: var(--ink-dim); font-size: var(--fs-label); line-height: var(--lh-label); margin: 0; }
+.next-exercise-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+
 /* --------------------------------------------------------- planner flow */
 
 /* The kinds: a section head over one card of rows per group (docs/DESIGN.md).
@@ -76,13 +85,29 @@
 .kindcustom-row input { flex: 1; min-width: 0; }
 .kindcustom-row .btn { flex: 0 0 auto; }
 
-.askblock { margin-bottom: var(--sp-6); }
-.askblock .section-head { margin-top: 0; }
+.askblock { margin-bottom: var(--sp-4); }
 
 .chiprow { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .chiprow .out-chip { font-variant-numeric: tabular-nums; }
 
-/* How long, one way (#78): the chips, and "Other" opens a box in minutes in the row. */
+/* The time budget is the one decision needed for a suggestion. */
+.plan-duration { margin-bottom: var(--sp-6); }
+.plan-duration-head, .askcanvas-label {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.plan-duration-value {
+  font-size: var(--fs-stat); line-height: var(--lh-stat); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.plan-minutes { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
+.plan-minutes button {
+  flex: 1 0 var(--tap); min-height: var(--tap); padding: 0 var(--sp-1);
+  border-radius: var(--r-control); border: 1px solid var(--line); background: var(--panel-2);
+  font: inherit; font-weight: 500; color: var(--ink-dim); font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.plan-minutes button[aria-pressed="true"] {
+  border-color: var(--accent-line); background: var(--accent-soft); color: var(--ink); font-weight: 600;
+}
 .minother {
   display: inline-flex; align-items: center; gap: var(--sp-2);
   min-height: var(--tap); padding: 0 var(--sp-3) 0 var(--sp-1);
@@ -102,11 +127,10 @@
 
 .goalbox { width: 100%; resize: vertical; }
 
-/* "Write it for me": the box is the screen (#59). Its question is its label,
-   at title size, and the box is tall enough to say a whole session in. */
-.askcanvas { margin-bottom: var(--sp-6); }
-.askcanvas-label { display: block; font-size: var(--fs-title); font-weight: 600; color: var(--ink); margin-bottom: var(--sp-3); }
-.askcanvas-box { width: 100%; min-height: 128px; resize: vertical; font-size: var(--fs-body); line-height: 1.45; }
+.askcanvas { margin-bottom: var(--sp-2); }
+.askcanvas-label { font-weight: 600; color: var(--ink); }
+.askcanvas-label .sub { font-weight: 400; }
+.askcanvas-box { width: 100%; min-height: 76px; resize: vertical; font-size: var(--fs-body); line-height: 1.45; }
 /* The kinds, optional and folded: chips under small group names. */
 .askkinds { margin-bottom: 0; }
 .askkinds > summary.section-head { list-style: none; cursor: pointer; align-items: center; min-height: var(--tap); margin: 0; }
@@ -115,9 +139,7 @@
 .askkinds[open] .kindgroup-chev { transform: rotate(180deg); }
 .askkinds-group { margin-top: var(--sp-3); }
 .askkinds-group h4 { font-size: var(--fs-label); font-weight: 500; color: var(--ink-dim); margin: 0 0 var(--sp-2); }
-.plan-buildself { display: inline-flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
-/* A primary that cannot be pressed yet reads as a shape, not as a dimmed accent:
-   nothing typed and nothing picked is not "almost ready". */
+.plan-buildself { width: 100%; margin-top: var(--sp-4); }
 .plan-actions .btn.big:disabled { opacity: 1; background: var(--panel-2); color: var(--ink-faint); border-color: var(--line); }
 .plan-keep-retry { display: inline-flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) auto 0; }
 

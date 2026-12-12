@@ -170,6 +170,22 @@ test('adding someone writes their copy, then names them on the owner\'s entry; a
   assert.equal(api.calls.filter(c => c[0] === 'put').length, 1, 'a second add wrote again')
 })
 
+test('two shared starts on a busy day get separate copies and retries reuse each one', async () => {
+  const api = fakeApi({ [ride.id]: ride })
+  const add = (id, createdAt) => addPerson({
+    ownerEntry: { ...ride, id, data: { optId: 'planned', plan: { createdAt, blocks: [] } } },
+    person: PEOPLE[1], api,
+  })
+  const secondId = ride.id + '-planned'
+  const first = await add(ride.id, 'one')
+  const second = await add(secondId, 'two')
+  assert.equal(first.copy.id, secondId)
+  assert.equal(second.copy.id, secondId + '-2')
+  assert.equal((await add(ride.id, 'one')).copy.id, first.copy.id)
+  assert.equal((await add(secondId, 'two')).copy.id, second.copy.id)
+  assert.equal(api.calls.filter(c => c[0] === 'put').length, 2)
+})
+
 test('adding over their own session lands as an extra on their day', async () => {
   const api = fakeApi({ [ride.id]: { id: ride.id, date: ride.date, data: { optId: 'max-hangs' } } })
   const { copy, ownerEntry } = await addPerson({ ownerEntry: ride, person: PEOPLE[1], session: workoutCard, api })

@@ -15,6 +15,7 @@ import { normalizePrescription } from '../src/lib/prescription.js'
 import { LogTab } from '../src/log.jsx'
 import { TheirSide, SharePanel, PersonSwitch, SharedNote, copyReady } from '../src/sharedwith.jsx'
 import { sharedCopy } from '../src/lib/shared.js'
+import { sideStatusOf } from '../src/lib/sidestatus.js'
 import {
   SidesWorkout, PeopleDays, PersonDay, MyAbout, ForChoice, ForLine, SideSwitch, DayHead, PersonDayRow, PersonEntryView,
 } from '../src/trainer.jsx'
@@ -74,6 +75,13 @@ export default [
         if (!/ · not in sync/.test(sheet(ownerMe, sharedEntry))) throw new Error('an older share does not say it is not in sync')
         // The done chip and the sharing chip share one row under the title.
         if (!/class="sheet-status"><button type="button" class="done-chip/.test(html)) throw new Error('the done chip is not first under the title')
+      }],
+      ['SessionSheet(a shared quick-log lift leaves the header for sharing and keeps past corrections)', null, () => {
+        const lift = { ...sharedEntry, data: { ...sharedEntry.data, out: { activity: 'lift' } } }
+        const html = sheet(ownerMe, lift)
+        if (/done-chip/.test(html) || !/share-chip on/.test(html)) throw new Error('expected only the sharing chip')
+        if (!/done-chip/.test(sheet(ownerMe, { ...lift, date: '2020-01-01' }))) throw new Error('no way to correct a past lift')
+        if (!/Mark done/.test(sheet(ownerMe, { ...lift, data: { ...lift.data, undone: true } }))) throw new Error('no way to restore a skipped lift')
       }],
       ['SessionSheet(the person switcher only on a shared entry)', null, () => {
         if (/personbar/.test(sheet(ownerMe))) throw new Error('a switcher on a workout nobody shares')
@@ -169,6 +177,18 @@ export default [
         if (copyReady(sam, 'sam', { entry: copy, loading: false, of: 'jo\ndaily-x' })) throw new Error('Jo\'s copy under the same id was taken for Sam\'s')
         if (copyReady(sam, 'sam', { entry: copy, loading: true, of: null })) throw new Error('ready while Sam\'s copy is still being read')
         if (copyReady(jo, 'sam', { entry: copy, loading: false, of: 'sam\ndaily-x' })) throw new Error('ready for Jo on Sam\'s side')
+      }],
+      ['PersonSwitch(today’s set counts belong to each side, including edits without a check)', null, () => {
+        const lift = sets => ({ ...syncedEntry, data: { ...syncedEntry.data, optId: 'planned',
+          plan: { blocks: [{ items: [{ kind: 'lift', sets }] }] } } })
+        const mine = sideStatusOf(lift([{ reps: 6, typed: true }, { reps: 8 }]))
+        const copy = sideStatusOf(lift([{ reps: 8 }]))
+        const html = renderToString(<PersonSwitch on={[{ ...people[1], tone: 1 }]} side="sam" onSide={noop}
+          done={{ '': mine.done, sam: copy.done }} sets={{ '': mine.sets, sam: copy.sets }} />)
+        if (!/aria-label="You: 1\/2 sets"/.test(html) || !/aria-label="Sam: 0\/1 set"/.test(html)) {
+          throw new Error('the switcher lost a side’s own progress')
+        }
+        if (sideStatusOf({ ...lift([{ reps: 6 }]), date: back(2) }).sets) throw new Error('live sets shown on a past workout')
       }],
       ['PersonSwitch(each side shows its own done state, with words, not colour alone)', null, () => {
         const html = renderToString(<PersonSwitch on={[{ ...people[1], tone: 1 }]} side={null} onSide={noop} done={{ '': false, sam: true }} />)
@@ -572,6 +592,7 @@ export default [
         const t = text(html).replace(/<[^>]+>/g, ' ')
         if (!/class="presc compact doing"/.test(html)) throw new Error('the plan is not the doing-mode editor')
         if (!/presc-tick/.test(html)) throw new Error('no ✓ per set on their side')
+        if (/done-chip/.test(html) || !/Skip workout/.test(html)) throw new Error('their lift should offer Skip without a Done button')
         if (/pday-plan|pday-block/.test(html)) throw new Error('the read-only text list of the plan is back')
         if (!/Last time Sam did this/.test(t) || /times you did this|Last time you did/.test(t)) throw new Error('their history is labelled as yours')
         if (!t.includes(`Last time · ${dayWords('2026-01-02')}`)) throw new Error('no last time from Sam\u2019s log')

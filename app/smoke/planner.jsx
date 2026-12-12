@@ -148,20 +148,19 @@ export default [
     if (!/aria-label="more min"/.test(html)) throw new Error('the stepper does not step minutes')
   }],
   /*
-   * THE BLANK CANVAS (#59). "Write it for me" opens on one box and one button: a
-   * sentence is a brief on its own, and no kind is required. The kinds are still
-   * there, folded, as optional chips, every one of them (the reachability rule).
+   * A duration alone requests a suggestion based on recent workouts. The optional
+   * focus and kinds still steer the same draft.
    */
   ['PlanFlow(AI on: the first screen is one text box and one button, and no kind is required)',
     <PlanFlow plan={plan} entries={[]} iso={TODAY} onKeep={noop} onStart={noop} onClose={noop} />,
     (html) => {
       const t = text(html)
-      if (!/<label class="askcanvas-label" for="plan-ask">What do you want to do\?<\/label><textarea id="plan-ask"/.test(html)) {
-        throw new Error('the first screen is not the "What do you want to do?" box')
+      if (!/<label class="askcanvas-label" for="plan-ask">Focus <span class="sub">Optional<\/span><\/label><textarea id="plan-ask"/.test(html)) {
+        throw new Error('the optional focus box is missing')
       }
       if ((html.match(/<textarea/g) || []).length !== 1) throw new Error('more than one text box on the first screen')
       const primaries = html.match(/<button class="btn big[^"]*"[^>]*>/g) || []
-      if (primaries.length !== 1 || !/Write it for me/.test(t)) throw new Error(`the primary buttons: ${primaries.join(' / ')}`)
+      if (primaries.length !== 1 || !/Suggest a workout/.test(t)) throw new Error(`the primary buttons: ${primaries.join(' / ')}`)
       if (/class="list-row kindrow/.test(html)) throw new Error('the kinds are still a required list on the first screen')
       if (!/Build it myself/.test(t)) throw new Error('no way to the hand-built route')
       if (/How long, and what for/.test(t)) throw new Error('the second "ask" screen is back')
@@ -170,18 +169,20 @@ export default [
       if (goalPh && /squat has stalled/.test(html)) throw new Error('the box carries the old goal placeholder')
       if (!/placeholder="Legs, then twenty minutes easy on the bike"/.test(html)) throw new Error('the box does not show what a description looks like')
     }],
-  ['AskStep(a sentence alone is enough; with nothing at all the button waits)', null, () => {
-    const ask = (goal, picked = []) => renderToString(<AskStep goal={goal} setGoal={noop} minutes={45} setMinutes={noop}
+  ['AskStep(suggest with no brief, use a sentence or kind, wait for partner logs)', null, () => {
+    const ask = (goal, picked = [], busy = false) => renderToString(<AskStep busy={busy} goal={goal} setGoal={noop} minutes={45} setMinutes={noop}
       plan={plan} picked={picked} setPicked={noop} onGo={noop} onBuild={noop} />)
     const go = (html) => html.match(/<button class="btn big"[^>]*>/)[0]
     if (/disabled/.test(go(ask('legs, then an easy spin')))) throw new Error('a sentence with no kind cannot be sent')
-    if (!/disabled/.test(go(ask('  ')))) throw new Error('an empty ask can be sent')
+    if (/disabled/.test(go(ask('  '))) || !/Suggest a workout/.test(text(ask('  ')))) throw new Error('a duration alone cannot ask for a suggestion')
+    if (!/disabled/.test(go(ask('', [], true)))) throw new Error('the suggestion did not wait for partner logs')
+    if (!/Write it for me/.test(text(ask('legs')))) throw new Error('a written focus is ignored')
     if (/disabled/.test(go(ask('', [plan.plannerKinds.kinds[0]])))) throw new Error('a kind alone cannot be sent')
   }],
   ['AskStep(every kind is an optional chip, folded, and open once one is picked)', null, () => {
     const html = renderToString(<AskStep goal="" setGoal={noop} minutes={45} setMinutes={noop} plan={plan} picked={[]}
       setPicked={noop} onGo={noop} />)
-    if (!/<details class="askkinds"><summary class="section-head"><h3>Add a kind<\/h3><span class="sub">Optional<\/span>/.test(html)) {
+    if (!/<details class="askkinds"><summary class="section-head"><h3>Workout type<\/h3><span class="sub">Optional<\/span>/.test(html)) {
       throw new Error('the kinds are not a folded, optional section')
     }
     const t = text(html).replace(/&amp;/g, '&')
@@ -443,7 +444,7 @@ export default [
    * screens of chips, and the block it made landed under all of them: the chip lit
    * and nothing seemed to happen. On the builder a picked kind folds the list, its
    * head says what was picked, and the screen goes to the new block. The ask's
-   * "Add a kind" is a brief, not a builder: it stays open with its picks.
+   * "Workout type" is a brief, not a builder: it stays open with its picks.
    */
   ['BuildStep(a Start-from pick folds the list and says what was picked)', null, () => {
     const zone2 = plan.plannerKinds.kinds.find(k => k.group === 'bike') || plan.plannerKinds.kinds[0]
@@ -454,7 +455,7 @@ export default [
     const head = html.slice(html.indexOf('<summary'), html.indexOf('</summary>'))
     if (!text(head).replace(/&amp;/g, '&').includes(zone2.label)) throw new Error('the folded Start from does not say what was picked')
     if (!html.includes(`<h3>${zone2.label.replace(/&/g, '&amp;')}</h3>`)) throw new Error('the pick made no block')
-    const ask = renderToString(<KindChips plan={plan} picked={[zone2]} setPicked={noop} title="Add a kind" />)
+    const ask = renderToString(<KindChips plan={plan} picked={[zone2]} setPicked={noop} title="Workout type" />)
     if (!/<details class="askkinds" open=""/.test(ask)) throw new Error('the ask\u2019s kinds fold away what was picked')
   }],
   ['KindChips(folded, every kind still in the page)', <KindChips plan={plan} picked={[]} setPicked={noop} title="Start from" />,
@@ -494,7 +495,7 @@ export default [
     try {
       const html = renderToString(<PlanFlow plan={plan} entries={[]} iso={TODAY} onKeep={noop} onClose={noop} />)
       const t = text(html)
-      if (/Write it for me|Drafts|What do you want to do/.test(t)) throw new Error('the flow offers the model or its drafts')
+      if (/Write it for me|Suggest a workout|Drafts|What do you want to do/.test(t)) throw new Error('the flow offers the model or its drafts')
       if (/model|Sparkles/i.test(t.replace(/<[^>]*>/g, ' '))) throw new Error('the screen mentions a model')
       if (!/Add an exercise here/.test(t)) throw new Error('without the model, the first screen is not the builder')
       if (/class="list-row kindrow/.test(html)) throw new Error('without the model, a kind must still be picked first')
@@ -502,7 +503,7 @@ export default [
       if (btns.length !== 1 || /secondary|quiet/.test(btns[0])) throw new Error(`the only button is ${btns.join(' / ')}, not one primary`)
     } finally { _setMe({}) }
     const owner = text(renderToString(<PlanFlow plan={plan} entries={[]} iso={TODAY} onKeep={noop} onClose={noop} />))
-    if (!/Write it for me/.test(owner)) throw new Error('the owner lost "Write it for me"')
+    if (!/Suggest a workout/.test(owner)) throw new Error('the owner lost workout suggestions')
   }],
   /*
    * A refusal lasts the session (#55). Once a run comes back `ai-not-configured`,
@@ -514,13 +515,13 @@ export default [
     void one
     const kind = () => text(renderToString(<PlanFlow plan={plan} entries={[]} iso={TODAY} onKeep={noop} onClose={noop} />))
     try {
-      if (!aiOffered({ ai: true }) || !/Write it for me/.test(kind())) throw new Error('the model is not offered before any refusal')
+      if (!aiOffered({ ai: true }) || !/Suggest a workout/.test(kind())) throw new Error('the model is not offered before any refusal')
       if (noteAiRefusal({ code: 'not-shared' })) throw new Error('another error counted as a refusal')
       if (!noteAiRefusal(Object.assign(new Error('x'), { code: 'ai-not-configured' }))) throw new Error('the refusal was not noted')
       if (aiOffered({ ai: true })) throw new Error('a refused session still offers the model')
-      if (/Write it for me/.test(kind())) throw new Error('reopening Plan a workout offers the model again')
+      if (/Write it for me|Suggest a workout/.test(kind())) throw new Error('reopening Plan a workout offers the model again')
       const flow = text(renderToString(<PlanFlow plan={plan} entries={[]} iso={TODAY} onKeep={noop} onClose={noop} />))
-      if (/Write it for me|Drafts/.test(flow)) throw new Error('the reopened flow offers the model or its drafts')
+      if (/Write it for me|Suggest a workout|Drafts/.test(flow)) throw new Error('the reopened flow offers the model or its drafts')
     } finally { resetAiRefusal() }
   }],
   /*
@@ -550,18 +551,18 @@ export default [
       if (!/aria-label="The day before"/.test(html) || !/aria-label="The day after"/.test(html)) throw new Error('no ‹ ›')
     }],
   /* How long is set one way (#78): chips, and Other; no second ± stepper. */
-  ['AskStep(minutes are chips, with Other, and no second stepper)',
+  ['AskStep(minutes are presets, with Custom, and no second stepper)',
     <AskStep goal="" setGoal={noop} minutes={45} setMinutes={noop} plan={plan} picked={[]} setPicked={noop} onGo={noop} />,
     (html) => {
       if (/minstep|five minutes (less|more)/.test(html)) throw new Error('the minutes are set two ways again')
-      if (!/aria-pressed="true">45<!-- --> min/.test(html)) throw new Error('the chosen time is not a picked chip')
-      if (!/>Other<\/button>/.test(html)) throw new Error('no way to a time that is not a chip')
+      if (!/aria-label="45 minutes" aria-pressed="true">45/.test(html)) throw new Error('the chosen time is not a picked chip')
+      if (!/Custom/.test(text(html))) throw new Error('no way to choose a custom time')
     }],
-  ['MinuteChips(a time that is not a chip shows as its own, picked)',
+  ['MinuteChips(a custom time appears above the presets, with no preset selected)',
     <MinuteChips minutes={50} setMinutes={noop} chips={[30, 45, 60]} />,
     (html) => {
-      if (!/class="out-chip on" aria-pressed="true">50<!-- --> min/.test(html)) throw new Error('fifty minutes from a draft is not shown')
-      if ((html.match(/out-chip on/g) || []).length !== 1) throw new Error('more than one time is picked')
+      if (!/class="plan-duration-value">50<!-- --> min/.test(html)) throw new Error('fifty minutes from a draft is not shown')
+      if (/aria-pressed="true"/.test(html)) throw new Error('a preset is picked with a custom time')
     }],
   /* The wait says what it is doing and only that: no stages on a timer (#78). */
   ['Working(no canned stages)', <Working label="Legs" minutes={45} />,

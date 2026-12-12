@@ -36,10 +36,10 @@ import { impact, success, tap, warn } from '../ui/haptics'
 import { Icon } from '../lib/icons'
 import { pushToast, dismissToast } from '../lib/toast'
 import { NumInput } from './numinput'
-import { setFieldsFor, measureOfItem, timeBox, bumpTime, setTicked, setEdited, itemTicked, itemProgress, setHasNumber, doingMove } from '../lib/prescription.js'
+import { setFieldsFor, measureOfItem, timeBox, bumpTime, setLogged, setEdited, itemTicked, itemProgress, setHasNumber, doingMove } from '../lib/prescription.js'
 import { acceptMinutesText, minutesText, numOrNull } from '../lib/numtext.js'
 import {
-  searchExercises, implementsFor, lastLift, catalogOf, exerciseOf, muscleName, measureFor,
+  searchExercises, recentExercises, implementsFor, lastLift, catalogOf, exerciseOf, muscleName, measureFor,
   weightModesFor, weightPatch, nextWeightMode, rememberedWeightMode, weightModeWords,
   implementChoices, implementLabel, weightModeOf, weightMeaning, weightUnit, lastTimeFill, lastTimeWhen,
   canDrop, setNumbers, isDropSet, memoText, MEMO_MAX, lastMemo,
@@ -47,6 +47,7 @@ import {
 } from '../lib/lifts.js'
 import { ExerciseBody, BodyMap, musclesOf, muscleWords } from '../lib/bodymap'
 import { HowBody } from './howto'
+import { NextExercise } from './nextexercise'
 import { Explain } from './blurb'
 
 /**
@@ -403,14 +404,24 @@ export function ExerciseSheet({ field, exercise, name = null, onClose, onAdd = n
  * Tapping a group chip SEARCHES for the group, so browsing and searching are the
  * same mechanism, and someone who does not want to type still has a way in.
  */
-export function ExercisePicker({ field, onPick, onClose, group = null }: any) {
+export function ExercisePicker({ field, onPick, onClose, group = null, entries = [], entryId = null }: any) {
   const [q, setQ] = useState('')
   const { exercises, groups } = catalogOf(field) as any
   /* A tapped group chip is that group exactly; typing makes it a search again.
      It opens on the block's group (#93, `pickerGroupFor`), and the chips stay
      up with that one on; tapping it again is the whole catalog. */
   const [chip, setChip] = useState<string | null>(group && groups.includes(group) ? group : null)
-  const hits = useMemo(() => searchExercises(field, chip ? '' : q, { limit: 24, group: chip }), [field, q, chip])
+  // Start the horizontal list at the selected block's group, so the
+  // filter can always be found and cleared without scrolling.
+  const list = useRef<FlatList>(null)
+  useEffect(() => { list.current?.scrollToOffset({ offset: 0, animated: false }) }, [chip, q])
+  const browse = group && groups.includes(group) ? [group, ...groups.filter((g: string) => g !== group)] : groups
+  const recent = useMemo(() => q.trim() ? [] : recentExercises(field, entries, entryId, chip),
+    [field, entries, entryId, chip, q])
+  const hits = useMemo(() => {
+    const found = searchExercises(field, q, { limit: exercises.length, group: chip })
+    return [...recent, ...found.filter((ex: any) => !recent.includes(ex))]
+  }, [field, q, chip, exercises.length, recent])
   /*
    * "What is this?" before adding it (issue #63): the sheet, with Add in its
    * foot. Add slides the sheet away FIRST and adds once it is gone (onDismiss):
@@ -442,30 +453,37 @@ export function ExercisePicker({ field, onPick, onClose, group = null }: any) {
       </View>
 
       {!q.trim() && groups.length > 0 && (
-        <View style={st.pickGroups}>
-          {groups.map((g: string) => (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={st.pickGroups}>
+          {browse.map((g: string) => (
             <Press key={g} haptic onPress={() => setChip(chip === g ? null : g)} style={[st.implchip, chip === g && st.implchipOn]}
               accessibilityRole="button" accessibilityState={{ selected: chip === g }}>
               <T size={font.label} color={chip === g ? colors.ink : colors.inkDim}>{g}</T>
             </Press>
           ))}
-        </View>
+        </ScrollView>
       )}
 
       <FlatList
+        ref={list}
+        automaticallyAdjustKeyboardInsets
         data={hits}
         keyExtractor={(ex: any) => ex.key}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        renderItem={({ item: ex }: any) => (
-          <View style={st.pickLine}>
-            <Press onPress={() => onPick(ex.key)} style={st.pickRow} accessibilityRole="button">
-              <ExerciseBody field={field} exercise={ex.key} name={ex.name} size={26} />
-              <T size={font.body} style={{ flex: 1, minWidth: 0 }}>{ex.name}</T>
-              {ex.group ? <T size={font.label} dim>{ex.group}</T> : null}
-            </Press>
-            <IconBtn icon="Info" label={`What is ${ex.name}?`} onPress={() => { tap(); ask(ex.key) }} />
-          </View>
+        renderItem={({ item: ex, index }: any) => (
+          <>
+            {recent.length > 0 && (index === 0 || index === recent.length) ? (
+              <T size={font.label} weight={600} dim style={st.pickHeading}>{index === 0 ? 'Recent' : chip || 'All exercises'}</T>
+            ) : null}
+            <View style={st.pickLine}>
+              <Press onPress={() => onPick(ex.key)} style={st.pickRow} accessibilityRole="button">
+                <ExerciseBody field={field} exercise={ex.key} name={ex.name} size={26} />
+                <T size={font.body} style={{ flex: 1, minWidth: 0 }}>{ex.name}</T>
+                {ex.group ? <T size={font.label} dim>{ex.group}</T> : null}
+              </Press>
+              <IconBtn icon="Info" label={`What is ${ex.name}?`} onPress={() => { tap(); ask(ex.key) }} />
+            </View>
+          </>
         )}
         ListEmptyComponent={q.trim() ? (
           <T size={font.label} dim style={{ padding: space[3] }}>
@@ -594,30 +612,22 @@ function pickImplement(liftField: any, item: any, entries: any[], entryId: strin
   ], { title: `What ${item.name} is done with` })
 }
 
-/**
- * A set's ✓ in doing mode (#79): "I did this set as it says" (the web's
- * `SetTick`). The set's number until it is ticked, a check on the accent tint
- * after; it writes `typed` and `ticked` (prescription.js `tickSet`), which is the
- * log (D11). 44pt at the row's end; ticking buzzes as a set logged does.
- * `edited` (#111): a number typed or stepped, logged but not ticked, is an accent
- * ring round the number, and a tap on it ticks it; only a ticked set comes off.
- */
-export function SetTick({ n, on, onToggle, locked = false, empty = false, edited = false, onPrompt, drop = false }: {
-  n: number | null; on: boolean; onToggle: (v: boolean) => void; locked?: boolean; empty?: boolean; edited?: boolean; onPrompt?: () => void
-  drop?: boolean
+// Entered numbers are their own confirmation. Only a prefilled target
+// needs a tap to log it, and that tap can be reversed.
+export function SetTick({ n, on, onToggle, locked = false, empty = false, onPrompt, drop = false, current = false }: {
+  n: number | null; on: boolean; onToggle: (v: boolean) => void; locked?: boolean; empty?: boolean; onPrompt?: () => void
+  drop?: boolean; current?: boolean
 }) {
   // A drop set has no number of its own (lib/lifts.js `setNumbers`): ↳ in its place.
   const what = drop ? 'Drop set' : `Set ${n}`
   const face = (faint: boolean) => (drop
     ? <Icon name="CornerDownRight" size={16} color={faint ? colors.inkFaint : colors.ink} />
-    : <T size={font.label} dim={!faint} faint={faint} tabular>{String(n)}</T>)
-  /* A done plan's earlier day (`asWritten`): its sets ARE the log as written, so
-     the mark is read, not toggled; a number changed or a set removed corrects it. */
+    : <T size={font.label} weight={current ? 600 : 400} color={current ? colors.accent : faint ? colors.inkFaint : colors.inkDim} tabular>{String(n)}</T>)
   if (locked) {
     return (
       <View accessible accessibilityRole="image" accessibilityLabel={on ? `${what} done` : `${what}, nothing logged`}
         style={[st.tick, on ? st.tickOn : { borderStyle: 'dashed' }]}>
-        {on ? <Icon name="Check" size={20} color={colors.ink} /> : face(false)}
+        {on ? <Icon name="Check" size={20} color={colors.onAccent} /> : face(false)}
       </View>
     )
   }
@@ -627,17 +637,17 @@ export function SetTick({ n, on, onToggle, locked = false, empty = false, edited
     return (
       <Press onPress={() => { tap(); onPrompt?.() }} accessibilityRole="checkbox"
         accessibilityState={{ checked: false, disabled: true }} accessibilityLabel={`${what}: type what you did first`}
-        style={[st.tick, { borderStyle: 'dashed' }]}>
+        style={[st.tick, current && st.tickCurrent, { borderStyle: 'dashed' }]}>
         {face(true)}
       </Press>
     )
   }
   return (
     <Press onPress={() => { if (!on) success(); else tap(); onToggle(!on) }}
-      accessibilityRole="checkbox" accessibilityState={{ checked: on ? true : edited ? 'mixed' : false }}
-      accessibilityLabel={!on && edited ? `${what}: logged as typed. Tick it` : `${what} done`}
-      style={[st.tick, on ? st.tickOn : edited && st.tickEdited]}>
-      {on ? <Icon name="Check" size={20} color={colors.ink} /> : face(false)}
+      accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+      accessibilityLabel={`${what} done`}
+      style={[st.tick, current && st.tickCurrent, on && st.tickOn]}>
+      {on ? <Icon name="Check" size={20} color={colors.onAccent} /> : face(false)}
     </Press>
   )
 }
@@ -712,7 +722,7 @@ export function clearLastNote(name: string, patch: (p: any) => void, toast: { pu
  */
 export function ExerciseCard({
   item, liftField, entries = [], entryId = null, defaultOpen = false, defaultEditing = false, blank = null,
-  onPatch, onPatchSet, onAddSet, onRemoveSet, onRemove, doing = false, onTick = null, focus = false,
+  onPatch, onPatchSet, onAddSet, onRemoveSet, onClearSet = null, onRemove, doing = false, onTick = null, focus = false, revealOnOpen = false,
   asWritten = false, onFill = null, growFill = false,
 }: any) {
   const [open, setOpen] = useState(defaultOpen)
@@ -721,8 +731,7 @@ export function ExerciseCard({
   const [editing, setEditing] = useState(defaultEditing)
   // The foot's Note asked for a box on a card with no note yet.
   const [noting, setNoting] = useState(false)
-  // The next exercise to do opens as the last one is ticked off.
-  useEffect(() => { if (focus) setOpen(true) }, [focus])
+  useEffect(() => { if (doing && defaultOpen) setOpen(true) }, [doing, defaultOpen])
   /*
    * EDIT BELONGS TO THE EXERCISE, NOT THE PLACE (#93, A F1). Plan item ids are
    * positional, so after Remove the next exercise took this card's place and its
@@ -762,19 +771,25 @@ export function ExerciseCard({
   // stays short enough not to squeeze the name on a phone.
   const modeWords = item.kind === 'lift' ? weightModeWords(liftField, item) : null
   const ticking = Boolean(doing && onTick)
-  // In the log, ticked or edited: the Today row's count too (`itemProgress`, #111).
-  const ticks = ticking ? itemProgress(item, asWritten).done : 0
-  const finished = ticking && itemTicked(item, asWritten)
-  const line = ticking && ticks && !finished
-    ? [`${ticks} of ${item.sets.length} done`, item.line].filter(Boolean).join(' · ')
+  // Free-form rows are the log itself. Every filled row gets the same
+  // passive check as an entered set on a plan.
+  const showChecks = ticking || item.showLogged
+  const readAsLogged = asWritten || item.showLogged
+  const logged = showChecks ? itemProgress(item, readAsLogged).done : 0
+  const allLogged = logged > 0 && logged === item.sets.length
+  const line = logged && !allLogged
+    ? [`${logged} of ${item.sets.length} done`, item.line].filter(Boolean).join(' · ')
     : item.line
   const fill: any[] = onFill && prior && !asWritten ? lastTimeFill(liftField, item, prior, { grow: growFill }) : []
   const copyDown = onFill && !asWritten ? (s: any) => { impact(); copyDownWrite(item, s.id, (f) => fillNow.current?.(f), undefined, () => itemNow.current) } : null
-  /* Doing mode moves on with the workout (#94, B F2, lib/prescription.js
-     `doingMove`): finished, this card folds; next, it opens and the sheet scrolls to it. */
+  // Show completion immediately, but keep the card and keyboard open
+  // for the next digit or field. Only explicit taps can auto-fold it.
+  const finished = ticking && itemTicked(item, asWritten)
   const root = useRef<View>(null)
   const scrollTo = useSheetScroll()
-  const was = useRef({ finished, focus })
+  // A new card, or a sheet resumed partway through, can open below
+  // several screens of completed exercises.
+  const was = useRef({ finished, focus: revealOnOpen ? false : focus })
   useEffect(() => {
     const move: any = doingMove(was.current, { finished, focus })
     was.current = { finished, focus }
@@ -797,6 +812,7 @@ export function ExerciseCard({
   /* Sets are numbered as working sets; a drop set has no number (lib/lifts.js
      `setNumbers`). A drop is offered under the last set once it holds a number:
      it is done straight after that set, so that is where it is asked for. */
+  const nextSet = defaultOpen && !asWritten ? item.sets.find((s: any) => !setLogged(s)) : null
   const nums: (number | null)[] = setNumbers(item.sets)
   const dropping = Boolean(onAddSet) && canDrop(item) && !asWritten
   const lastSet = item.sets.at(-1)
@@ -821,7 +837,7 @@ export function ExerciseCard({
   const hasSwitches = Boolean(flip || meaning || count)
 
   const card = (
-    <View ref={root} style={st.item}>
+    <View ref={root} style={[st.item, doing && (open ? st.openItem : st.foldedItem)]}>
       {/*
         * The whole head folds the card, as it always has: cards start folded,
         * so this is the tap made most. A movement out of the catalog also has
@@ -834,14 +850,14 @@ export function ExerciseCard({
           {/* What it works, on the row, wherever the name is. */}
           <ExerciseBody field={liftField} exercise={item.exercise} name={item.name} size={30} />
           <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-            <T size={font.body} weight={600} color={finished ? colors.inkDim : undefined}>{item.name}</T>
+            <T size={doing && open ? font.title : font.body} weight={600} color={allLogged ? colors.inkDim : undefined}>{item.name}</T>
             {muscles && !doing ? <T size={font.caption} weight={500} dim style={{ marginTop: 2 }}>{muscleWords(muscles)}</T> : null}
             {modeWords && !doing ? <T size={font.label} dim style={{ marginTop: 2 }}>{modeWords}</T> : null}
             {/* The summary sits under the name, on one line, so the name has the
                 width. How far it is leads (#93). */}
-            {line ? <T size={font.label} faint tabular numberOfLines={1} style={{ marginTop: 2 }}>{line}</T> : null}
+            {line ? <T size={font.label} color={doing ? colors.inkDim : colors.inkFaint} tabular numberOfLines={1} style={{ marginTop: 2 }}>{line}</T> : null}
           </View>
-          {finished ? (
+          {allLogged ? (
             <View accessible accessibilityLabel="All sets done" style={{ marginTop: 1 }}>
               <Icon name="CircleCheck" size={16} color={colors.good} />
             </View>
@@ -916,6 +932,9 @@ export function ExerciseCard({
                     ? <View style={{ width: 20, alignItems: 'center' }}><Icon name="CornerDownRight" size={14} color={colors.ink} /></View>
                     : <T size={font.label} dim tabular align="center" style={{ width: 20 }}>{String(nums[i])}</T>}
                   <T size={font.body} tabular numberOfLines={1} style={{ flex: 1 }}>{isDropSet(s) ? `Drop · ${setWords(item, s)}` : setWords(item, s)}</T>
+                  {ticking && item.kind === 'lift' && onClearSet && setHasNumber(s) ? (
+                    <Btn kind="quiet" small title="Clear" onPress={() => onClearSet(s.id)} />
+                  ) : null}
                   <RemoveBtn label="Remove" a11y={isDropSet(s) ? 'Remove drop set' : `Remove set ${nums[i]}`} onPress={() => onRemoveSet(s.id)} />
                 </View>
               ))}
@@ -930,16 +949,16 @@ export function ExerciseCard({
               {item.sets.map((s: any, i: number) => (
                 <React.Fragment key={s.id}>
                 <SwipeRemove label="Remove" onRemove={() => onRemoveSet(s.id)}>
-                  <View style={[st.set, ticking && { gap: SET_ROW.tickGap }]}>
-                    {ticking ? (
-                      <SetTick n={nums[i]} drop={isDropSet(s)} on={setTicked(s, asWritten)} locked={asWritten} onToggle={(v) => onTick(s.id, v)}
-                        empty={!setHasNumber(s)} edited={setEdited(s)} onPrompt={() => setAsked({ id: s.id, n: (asked?.n || 0) + 1 })} />
+                  <View style={[st.set, showChecks && { gap: SET_ROW.tickGap }]}>
+                    {showChecks ? (
+                      <SetTick n={nums[i]} drop={isDropSet(s)} on={setLogged(s, readAsLogged)} locked={readAsLogged || setEdited(s)} onToggle={(v) => onTick(s.id, v)}
+                        empty={!setHasNumber(s)} current={s === nextSet} onPrompt={() => setAsked({ id: s.id, n: (asked?.n || 0) + 1 })} />
                     ) : isDropSet(s) ? (
                       <View accessible accessibilityLabel="Drop set" style={{ width: 20, alignItems: 'center' }}>
                         <Icon name="CornerDownRight" size={14} color={colors.ink} />
                       </View>
                     ) : <T size={font.label} dim tabular align="center" style={{ width: 20 }}>{String(nums[i])}</T>}
-                    <View style={[st.setFields, ticking && { gap: SET_ROW.seam }]}>
+                    <View style={[st.setFields, showChecks && { gap: SET_ROW.seam }]}>
                       {setFieldsFor(item, s).map((f: string, fi: number) => {
                         const box = boxFor(f, item, s)
                         return (
@@ -970,10 +989,8 @@ export function ExerciseCard({
               ))}
             </View>
           )}
-          {/* A drop set, under the set it drops from (the last, once it holds a
-              number): its own quiet line at the right edge, out of every set row.
-              Lighter weight, straight after, no rest. */}
-          {offerDrop && !editing ? (
+          {/* While planning, the drop sits alone below its parent set. */}
+          {offerDrop && !editing && !doing ? (
             <Btn kind="quiet" icon="CornerDownRight" title="Drop set" style={[st.copyDown, { marginBottom: 0 }]}
               onPress={() => { impact(); onAddSet({ drop: true }) }} />
           ) : null}
@@ -981,20 +998,34 @@ export function ExerciseCard({
           {/* Add on the left; Edit (where removing lives) on the far right, and in
               Edit nothing destructive takes Add's place: Done editing comes back
               where Edit was. */}
-          <View style={st.itemFoot}>
+          <View style={[st.itemFoot, doing && st.liveFoot]}>
             {editing ? (
               <Btn kind="quiet" icon="Check" title="Done editing" style={[st.footBtn, { marginLeft: 'auto' }]}
                 onPress={() => { tap(); setEditing(false) }} />
             ) : (
               <>
-                <Btn kind="quiet" icon="Plus" title="Add a set" style={st.footBtn} onPress={() => { impact(); onAddSet() }} />
-                {/* The exercise's own note, while it has none (with one, its box is under the head). */}
-                {!memo && !noting ? (
-                  <Btn kind="quiet" icon="NotebookPen" title="Note" style={st.footBtn}
-                    onPress={() => { tap(); setNoting(true) }} />
+                <Btn kind={doing ? 'secondary' : 'quiet'} icon="Plus" title="Add a set" small={doing}
+                  style={doing ? st.liveAdd : st.footBtn} onPress={() => { impact(); onAddSet() }} />
+                {offerDrop && doing ? (
+                  <Btn kind="quiet" icon="CornerDownRight" title="Drop set" small style={st.liveAdd}
+                    onPress={() => { impact(); onAddSet({ drop: true }) }} />
                 ) : null}
-                <Btn kind="quiet" icon="Pencil" title="Edit" style={[st.footBtn, { marginLeft: 'auto' }]}
-                  onPress={() => { tap(); setEditing(true) }} />
+                {/* The exercise's own note, while it has none (with one, its box is under the head). */}
+                {doing ? (
+                  <View style={st.liveTools}>
+                    {!memo && !noting && <IconBtn icon="NotebookPen" label={`Add a note on ${item.name}`} onPress={() => setNoting(true)} />}
+                    <IconBtn icon="Pencil" label={`Edit ${item.name}`} onPress={() => setEditing(true)} />
+                  </View>
+                ) : (
+                  <>
+                    {!memo && !noting && (
+                      <Btn kind="quiet" icon="NotebookPen" title="Note" style={st.footBtn}
+                        onPress={() => { tap(); setNoting(true) }} />
+                    )}
+                    <Btn kind="quiet" icon="Pencil" title="Edit" style={[st.footBtn, { marginLeft: 'auto' }]}
+                      onPress={() => { tap(); setEditing(true) }} />
+                  </>
+                )}
               </>
             )}
           </View>
@@ -1038,9 +1069,9 @@ export function copyDownWrite(item: any, setId: string, fill: (fills: any[]) => 
  */
 function LastTime({ prior, onUse = null }: { prior: any; onUse?: (() => void) | null }) {
   const words = (
-    <T size={font.label} faint tabular style={{ flex: 1 }}>
+    <T size={font.label} dim tabular style={{ flex: 1 }}>
       {`Last time · ${lastTimeWhen(prior)}: `}
-      <T size={font.label} weight={600} dim>{prior.summary}</T>
+      <T size={font.label} weight={600}>{prior.summary}</T>
       {prior.implement ? ` · ${prior.implement}` : ''}
     </T>
   )
@@ -1057,7 +1088,7 @@ function LastTime({ prior, onUse = null }: { prior: any; onUse?: (() => void) | 
       accessibilityLabel={`Use last time: ${prior.summary}`}>
       <Icon name="RotateCw" size={12} color={colors.inkFaint} />
       {words}
-      <T size={font.label} weight={600}>Use</T>
+      <T size={font.label} weight={600} color={colors.accent}>Use</T>
     </Press>
   )
 }
@@ -1139,9 +1170,9 @@ export function ExerciseSection({
   title, count, items, liftField, entries = [], entryId = null,
   firstOpenId = null, blank = null, addLabel = 'Add an exercise here',
   open = true, onToggle = null,
-  onPatch, onPatchSet, onAddSet, onRemoveSet, onRemove, onFill = null, growFill = false,
+  onPatch, onPatchSet, onAddSet, onRemoveSet, onClearSet = null, onRemove, onFill = null, growFill = false,
   onMove = null, onAdd = null, extra = null, foot = null, note = null,
-  menu = null, tag = null, lead = null, doing = false, onTick = null, focusId = null, asWritten = false,
+  menu = null, tag = null, lead = null, doing = false, onTick = null, focusId = null, revealFocus = false, asWritten = false, suggestion = null,
 }: any) {
   const [adding, setAdding] = useState(false)
   const [ordering, setOrdering] = useState(false)
@@ -1152,13 +1183,21 @@ export function ExerciseSection({
 
   const move = (itemId: any, dir: string) => setMoved(onMove(itemId, dir))
   const canOrder = Boolean(onMove && items.length > 1)
+  const add = (key: string) => {
+    impact()
+    setAdded(onAdd(key) || null)
+    setAdding(false)
+  }
+  const progress: ReturnType<typeof itemProgress>[] = doing && !asWritten ? items.map((it: any) => itemProgress(it)) : []
+  const logged = progress.reduce((sum, item) => sum + item.done, 0)
+  const countLabel = progress.length > 1 && count ? `${logged} of ${count}` : count
   // What the block's menu and lead are handed: the way into reorder mode.
   const ctl = { reorder: canOrder ? () => { setOrdering(true); setMoved(null) } : null }
 
   const heading = <T size={font.body} weight={600} style={{ flexShrink: 1, minWidth: 0 }}>{title}</T>
 
   return (
-    <View style={{ marginBottom: open ? 22 : 10 }}>
+    <View style={{ marginBottom: open ? space[6] : space[2] }}>
       <View style={st.blockHead}>
         {onToggle ? (
           <Press onPress={() => { tap(); onToggle() }} style={st.blockToggle}
@@ -1171,7 +1210,7 @@ export function ExerciseSection({
             wraps the pair onto a second line instead of squeezing between them. */}
         <View style={st.blockMeta}>
           {tag ? <T size={font.label} dim>{tag}</T> : null}
-          {count != null && <T size={font.label} dim tabular>{String(count)}</T>}
+          {count != null && <T size={font.label} dim tabular>{String(countLabel)}</T>}
           {/* Reorder is per SECTION, because that is the only place an order
               means anything. Offered only where there is something to reorder;
               on the plan side from the block's menu, and its Done here. */}
@@ -1186,6 +1225,16 @@ export function ExerciseSection({
           {menu && !ordering ? menu(ctl) : null}
         </View>
       </View>
+
+      {progress.length > 1 && (
+        <View style={st.track}>
+          {progress.map(({ done, total }, i) => total > 0 && (
+            <View key={items[i].id} style={[st.segment, { flex: total }]}>
+              <View style={[st.fill, { width: `${100 * done / total}%` }]} />
+            </View>
+          ))}
+        </View>
+      )}
 
       {open && (
         <>
@@ -1212,12 +1261,14 @@ export function ExerciseSection({
             items.map((it: any) => (
               <ExerciseCard key={cardKey(it)} item={it} liftField={liftField}
                 entries={entries} entryId={entryId} blank={blank}
-                defaultOpen={it.id === firstOpenId || it.id === added}
+                defaultOpen={it.id === firstOpenId || (!doing && it.id === added)}
                 doing={doing} asWritten={asWritten} onTick={onTick ? (setId: any, v: boolean) => onTick(it.id, setId, v) : null}
                 focus={Boolean(focusId) && it.id === focusId}
+                revealOnOpen={it.id === added || revealFocus}
                 onPatch={(patch: any) => onPatch(it.id, patch)}
                 onPatchSet={(setId: any, patch: any) => onPatchSet(it.id, setId, patch)}
                 onAddSet={(opts?: { drop?: boolean }) => onAddSet(it.id, opts)}
+                onClearSet={onClearSet ? (setId: string) => onClearSet(it.id, setId) : null}
                 onRemoveSet={(setId: any) => onRemoveSet(it.id, setId)}
                 onRemove={() => onRemove(it.id)}
                 onFill={onFill ? (fills: any[]) => onFill(it.id, fills) : null} growFill={growFill} />
@@ -1225,17 +1276,21 @@ export function ExerciseSection({
           )}
 
           {onAdd && liftField && !ordering && (
-            <Press onPress={() => { tap(); setAdding(true) }} style={st.add} accessibilityRole="button">
-              <Icon name="Plus" size={15} color={colors.inkDim} />
-              <T size={font.label} dim>{addLabel}</T>
+            <Press onPress={() => { tap(); setAdding(true) }} style={[st.add, doing && st.addLive]} accessibilityRole="button">
+              <Icon name="Plus" size={16} color={doing ? colors.accent : colors.inkDim} />
+              <T size={font.label} weight={doing ? 600 : 400} color={doing ? colors.accent : colors.inkDim}>{addLabel}</T>
             </Press>
           )}
           {adding && (
             <Popover label="Add an exercise" onClose={() => setAdding(false)}>
-              <ExercisePicker field={liftField} group={pickerGroupFor(liftField, items, title)}
-                onPick={(key: string) => { impact(); setAdded(onAdd(key) || null); setAdding(false) }}
+              <ExercisePicker field={liftField} group={pickerGroupFor(liftField, items, title)} entries={entries} entryId={entryId}
+                onPick={add}
                 onClose={() => setAdding(false)} />
             </Popover>
+          )}
+
+          {suggestion && onAdd && !ordering && !adding && (
+            <NextExercise suggestion={suggestion} onAdd={add} />
           )}
 
           {/* Below the catalog, because the catalog answers most of this question. */}
@@ -1272,7 +1327,8 @@ const st = StyleSheet.create({
     backgroundColor: colors.panel3,
   },
   pickHead: { flexDirection: 'row', gap: space[2], padding: space[2], borderBottomWidth: 1, borderBottomColor: colors.line, alignItems: 'center' },
-  pickGroups: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], padding: space[2], borderBottomWidth: 1, borderBottomColor: colors.line },
+  pickHeading: { paddingHorizontal: space[3], paddingTop: space[3], paddingBottom: space[1] },
+  pickGroups: { flexDirection: 'row', gap: space[2], padding: space[2], borderBottomWidth: 1, borderBottomColor: colors.line },
   // The picker row and its "what is this?" share one line and one divider.
   pickLine: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: colors.line, paddingRight: space[1] },
   pickRow: {
@@ -1297,6 +1353,14 @@ const st = StyleSheet.create({
     backgroundColor: colors.panel2, borderWidth: 1, borderColor: colors.line,
     borderRadius: radius.control, paddingVertical: space[2], paddingHorizontal: space[3], marginBottom: space[2],
   },
+  openItem: { borderColor: colors.lineStrong, paddingVertical: space[3] },
+  foldedItem: {
+    backgroundColor: 'transparent', borderWidth: 0, borderBottomWidth: 1, borderRadius: 0,
+    paddingHorizontal: space[1], marginBottom: space[1],
+  },
+  track: { flexDirection: 'row', gap: space[1], marginBottom: space[3] },
+  segment: { height: space[1], borderRadius: radius.pill, overflow: 'hidden', backgroundColor: colors.lineStrong },
+  fill: { height: '100%', backgroundColor: colors.accent },
   itemHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2], minHeight: TAP },
   itemRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space[1] },
   // The base 44pt icon button, pulled into the card's padding so the head keeps its height.
@@ -1305,7 +1369,7 @@ const st = StyleSheet.create({
   // Last time as a button (#93): it fills the blank sets.
   priorUse: {
     alignItems: 'center', minHeight: TAP, paddingHorizontal: space[3], paddingVertical: space[2],
-    borderWidth: 1, borderStyle: 'dashed', borderColor: colors.lineStrong, borderRadius: radius.control,
+    backgroundColor: colors.panel3, borderRadius: radius.control,
   },
   impl: { marginVertical: space[2], marginRight: -space[3], flexGrow: 0 },
   sets: { gap: space[2], marginTop: space[2] },
@@ -1323,6 +1387,9 @@ const st = StyleSheet.create({
   removeAll: { flex: 1, borderColor: mix(colors.bad, 55, colors.line) },
   // Add on the left, Remove on the far right: they do opposite things.
   itemFoot: { flexDirection: 'row', alignItems: 'center', gap: space[4], marginTop: space[2] },
+  liveFoot: { gap: space[2], marginTop: space[4], flexWrap: 'wrap' },
+  liveAdd: { minHeight: TAP, paddingHorizontal: space[2] },
+  liveTools: { flexDirection: 'row', marginLeft: 'auto', gap: space[1] },
   // Quiet buttons whose text lines up with the card's edge: the padding is the tap target.
   footBtn: { paddingHorizontal: space[2], marginHorizontal: -space[2] },
   blockHead: { flexDirection: 'row', alignItems: 'center', gap: space[2], flexWrap: 'wrap', marginBottom: space[1] },
@@ -1344,14 +1411,14 @@ const st = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space[2], minHeight: TAP,
     borderWidth: 1, borderStyle: 'dashed', borderColor: colors.lineStrong, borderRadius: radius.control,
   },
-  // Doing mode (#79): a set's ✓ at the row's end, 44pt, the set's number until ticked.
+  // Doing mode (#79): a set's ✓ at the row's start, 44pt, the set's number until ticked.
   tick: {
     width: TAP, height: TAP, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center',
     borderWidth: 1, borderColor: colors.lineStrong,
   },
-  tickOn: { backgroundColor: colors.accentSoft, borderColor: colors.accentLine },
-  // Edited (#111): logged by a number typed, not yet ticked.
-  tickEdited: { borderWidth: 2, borderColor: colors.accentLine },
+  addLive: { borderStyle: 'solid', backgroundColor: colors.accentSoft, borderColor: colors.accentLine, marginTop: space[2] },
+  tickOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  tickCurrent: { backgroundColor: colors.accentSoft, borderColor: colors.accentLine },
   doingMeta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', rowGap: space[3], columnGap: space[2], marginTop: space[3] },
   implSwitch: {
     flexDirection: 'row', alignItems: 'center', gap: space[1], minHeight: TAP, paddingHorizontal: space[3],

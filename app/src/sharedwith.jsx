@@ -39,7 +39,7 @@ import {
 } from './lib/shared.js'
 import * as peopleApi from './lib/peopleapi.js'
 import { createCopyQueue, openedCopy } from './lib/copyqueue.js'
-import { withAck, isDone } from './lib/store.js'
+import { withAck } from './lib/store.js'
 import { pushToast } from './lib/toast.js'
 import { pendingFor, retryPending, andWords } from './lib/trainer.js'
 
@@ -215,30 +215,6 @@ export function useSharing({ entry, opt, me, onSaveEntry, side, setSide, theirs,
   }
 }
 
-/**
- * Each side's done state, for the person switch: the side on screen from what
- * its copy last read (`server`, never an edit still on its way), everyone
- * else's read once as the sheet opens and again on every switch, so a tick
- * given on one side shows when you come back. `{ [personId]: boolean }`.
- */
-export function useSidesDone(on = [], sideId = null, sideServer = null) {
-  const [read, setRead] = useState({})
-  const key = on.map(p => `${p.id}:${p.entryId}`).join(',')
-  useEffect(() => {
-    let live = true
-    for (const p of on) {
-      if (p.id === sideId) continue
-      getPersonEntry(p.id, p.entryId)
-        .then(e => { if (live) setRead(r => ({ ...r, [p.id]: Boolean(e && !e.deleted && isDone(e)) })) })
-        .catch(() => { /* offline: no tick, rather than a wrong one */ })
-    }
-    return () => { live = false }
-  }, [key, sideId]) // eslint-disable-line react-hooks/exhaustive-deps -- read once per set of people (`key`) and side, not on every render of the list
-  const out = { ...read }
-  if (sideId && sideServer) out[sideId] = Boolean(!sideServer.deleted && isDone(sideServer))
-  return out
-}
-
 /** A person's initial in their colour. `small` inside a chip or a line of text. */
 export function Avatar({ name, tone = 0, small = false }) {
   return (
@@ -269,7 +245,7 @@ export function PersonChip({ person, tone = 1, on = false, onClick, label = null
  * raised in that person's colour, with a rule in it under the bar. Nothing
  * without someone on it. `on` people carry `tone`.
  */
-export function PersonSwitch({ on = [], side = null, onSide, done = null }) {
+export function PersonSwitch({ on = [], side = null, onSide, done = null, sets = {} }) {
   if (!on.length) return null
   const who = [{ id: null, name: 'You', tone: 0 }, ...on]
   const current = who.find(p => (p.id || null) === (side || null)) || who[0]
@@ -281,13 +257,19 @@ export function PersonSwitch({ on = [], side = null, onSide, done = null }) {
           // Each side's done state on its own tab (#80), a tick beside the name, so
           // switching is never the way to find out whether Sam's is logged.
           const d = done ? done[p.id || ''] : undefined
+          const progress = sets[p.id || '']
           return (
             <button key={p.id || 'you'} type="button" role="tab" aria-selected={sel} data-tone={p.tone ?? 1}
               className={sel ? 'personbar-btn on' : 'personbar-btn'} onClick={() => onSide(p.id || null)}
-              aria-label={d === undefined ? undefined : `${p.name}: ${d ? 'done' : 'not done'}`}>
+              aria-label={d === undefined ? undefined : `${p.name}: ${progress || (d ? 'done' : 'not done')}`}>
               <Avatar name={p.name} tone={p.tone ?? 1} />
-              <span className="personbar-name">{p.name}</span>
-              {d === true && <Icon name="CircleCheck" size={16} className="personbar-done" />}
+              {progress ? (
+                <span className="personbar-progress">
+                  <span className="personbar-name">{p.name}</span>
+                  <span className="personbar-sets">{progress}</span>
+                </span>
+              ) : <span className="personbar-name">{p.name}</span>}
+              {d === true && !progress && <Icon name="CircleCheck" size={16} className="personbar-done" />}
             </button>
           )
         })}
@@ -365,7 +347,7 @@ export function SharedNote({ entry, people = [] }) {
  * copy only if nothing was edited since it was sent; otherwise the copy keeps
  * your edits and takes the write's receipt as its base (lib/store.js `withAck`).
  */
-export function usePersonCopy(personId, entryId, name = '') {
+export function usePersonCopy(personId, entryId, name = '', remember = null) {
   // Loading from the first frame: a sheet that reopens on their side must not flash "not in their log".
   // `server` is what the server last said, apart from `entry`, which may hold a
   // write still on its way (or one that never landed): whatever must not be
@@ -388,9 +370,16 @@ export function usePersonCopy(personId, entryId, name = '') {
       send: (pid, e) => sendPersonEntry(pid, e),
       current: (pid, e) => (mine(pid, e) && latest.current?.id === e.id ? latest.current : e),
       landed: (pid, sent, reply) => {
-        if (!mine(pid, sent)) return
         const merged = reply.entry
-        if (!latest.current) { early.current = merged; return }
+        if (!mine(pid, sent)) {
+          remember?.(pid, sent.id, merged)
+          return
+        }
+        if (!latest.current) {
+          early.current = merged
+          remember?.(pid, sent.id, merged)
+          return
+        }
         if (latest.current === sent) { latest.current = merged; setState(s => ({ ...s, entry: merged, server: merged })) }
         else { latest.current = withAck(latest.current, sent, reply.ack); setState(s => ({ ...s, server: merged })) }
       },
@@ -410,12 +399,13 @@ export function usePersonCopy(personId, entryId, name = '') {
       .then(e => {
         if (!live) return
         // An edit of this copy still unanswered, or a save that landed meanwhile: not an older read.
-        const mine = openedCopy(e, queue.current.newest(personId, entryId), early.current)
+        const server = openedCopy(e, null, early.current)
+        const mine = queue.current.newest(personId, entryId) || server
         early.current = null
         latest.current = mine
-        setState({ entry: mine, server: e, loading: false, error: null, of: `${personId}\n${entryId}` })
+        setState({ entry: mine, server, loading: false, error: null, of: `${personId}\n${entryId}` })
       })
-      .catch(err => { if (live) setState({ entry: null, server: null, loading: false, of: null, error: `Could not open ${name || 'their'} log: ${err.message}` }) })
+      .catch(err => { if (live) setState({ entry: null, server: null, loading: false, of: `${personId}\n${entryId}`, error: `Could not open ${name || 'their'} log: ${err.message}` }) })
     /*
      * Re-read while open, so an exercise they add on their own phone (or one
      * synced in from the owner's side) appears without closing the sheet. Never
@@ -426,7 +416,7 @@ export function usePersonCopy(personId, entryId, name = '') {
       const was = latest.current
       getPersonEntry(personId, entryId).then(e => {
         if (!live || !e) return
-        setState(s => (s.server === e ? s : { ...s, server: e }))
+        setState(s => (s.server && s.server.updatedAt >= e.updatedAt ? s : { ...s, server: e }))
         if (queue.current.busy || latest.current !== was) return
         if (was && String(e.updatedAt || '') <= String(was.updatedAt || '')) return
         latest.current = e
@@ -461,6 +451,14 @@ export function usePersonCopy(personId, entryId, name = '') {
     } else setState(s => ({ ...s, server: e }))
   }, [])
 
+  // A switch can reuse the same day id on two sides. Hide the previous
+  // person's numbers until the request for this person has answered.
+  useEffect(() => {
+    if (personId && entryId && state.of === owner.current && state.server) remember?.(personId, entryId, state.server)
+  }, [personId, entryId, state.of, state.server, remember])
+  if (state.of !== owner.current) {
+    return { of: null, entry: null, server: null, loading: Boolean(owner.current), error: null, update, accept }
+  }
   return { ...state, update, accept }
 }
 
@@ -470,7 +468,7 @@ export function usePersonCopy(personId, entryId, name = '') {
  * THEIR log, so "last time" is theirs. "Copy my exercises" moved to the sharing
  * panel (#80). Pure render, so the smoke suite can draw it without a server.
  */
-export function TheirSide({ session, copy, loading = false, error = null, person, ownerOut, entries = [], onSave, plan = null }) {
+export function TheirSide({ session, copy, loading = false, error = null, person, ownerOut, entries = [], onSave, details = null, plan = null }) {
   if (loading) return <p className="sub theirside-wait">Opening {person.name}&rsquo;s log…</p>
   if (!copy || copy.deleted) {
     return (
@@ -482,12 +480,14 @@ export function TheirSide({ session, copy, loading = false, error = null, person
   return (
     <div className="theirside">
       <p className="sub theirside-lead">
-        Everything here goes in {person.name}&rsquo;s log. Your numbers show in grey.
+        Everything here goes in {person.name}&rsquo;s log.
       </p>
       {error && <p className="withrow-err">{error}</p>}
       {plan}
       <SessionLog session={session} entry={copy} entries={entries} onSave={onSave}
-        hints={ownerOut || null} measured={false} defaultOpen whose={person.name} />
+        hints={ownerOut || null} measured={false} whose={person.name}>
+        {details}
+      </SessionLog>
     </div>
   )
 }

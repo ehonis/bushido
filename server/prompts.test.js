@@ -25,6 +25,7 @@ const GENDERED = /\b(he|his|him|himself|she|her|hers|herself|ethan)\b/i
 function prompts(name, notes) {
   return {
     'planner system': planner.systemPrompt({ ...ctx, name, notes }),
+    'next exercise': planner.systemPrompt({ ...ctx, name, notes, nextExercise: true }),
     'planner turn': planner.userPrompt({ kinds: ['legs', 'core'], minutes: 45, goal: '' }),
     'planner revise': planner.revisePrompt({ plan: { blocks: [] }, message: 'shorter', thread: [{ role: 'you', text: 'hm' }], name }),
   }
@@ -33,6 +34,7 @@ function prompts(name, notes) {
 /* The schemas' descriptions are sent to the model too. */
 const schemas = {
   'planner schema': planner.PLAN_SCHEMA,
+  'next exercise schema': planner.EXERCISE_SCHEMA,
   'planner revise schema': planner.REVISE_SCHEMA,
 }
 
@@ -42,6 +44,16 @@ check('a revision can hand back each block\'s and exercise\'s uid, and is told t
   if (item.properties.uid?.type !== 'string' || block.properties.uid?.type !== 'string') throw new Error('the reply schema has no uid, so a revision cannot keep one')
   if (item.required.includes('uid') || block.required.includes('uid')) throw new Error('uid must be optional: a new exercise has none')
   if (!/keeps its `uid`/.test(planner.revisePrompt({ plan: { blocks: [] }, message: 'shorter', thread: [] }))) throw new Error('the revise prompt does not ask for the uid back')
+})
+
+check('an in-session suggestion asks for one catalog key and a reason', () => {
+  const system = prompts('Sam', 'Knee rehab.')['next exercise']
+  ok(system.includes('ONE next exercise for Sam') && system.includes('Knee rehab.'), 'name or notes missing')
+  ok(system.includes('EXERCISE CATALOG') && system.includes(ctx.brainFile), 'equipment or catalog missing')
+  const turn = planner.userPrompt({ nextExercise: true, goal: 'A pull', context: 'Bench press' })
+  ok(turn.includes('A pull') && turn.includes('Bench press'), 'missing current session')
+  ok(!/ONE workout|Write the session|every load a number/.test(system + turn), 'asked for a full session')
+  ok(Object.keys(planner.EXERCISE_SCHEMA.properties).join() === 'exercise,why', 'suggestion schema includes extra fields')
 })
 
 check('the shared exercise library reaches the planner as keys, holds named as timed (#63)', () => {

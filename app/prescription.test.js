@@ -19,7 +19,7 @@ import {
   patchSet, addSet, addSetLike, removeSet, setCircuit, removeItem, appendLift, reindex, setFieldsFor,
   splitPrescription, moveItem, isLiftOnly,
   blankPrescription, appendPiece, dropEmptyBlocks, patchItem, reviseWeightModes, followWeightModes, patchRunItem,
-  measureOfItem, addBlock, renameBlock, noteBlock, removeBlock, moveBlock, tickSet, setTicked, itemTicked, firstUnticked,
+  measureOfItem, addBlock, renameBlock, noteBlock, removeBlock, moveBlock, tickSet, setTicked, itemTicked, firstUnticked, firstUnlogged, doingFocus,
   patchBlock, planProgress, doingMove, setEdited, setLogged, keepTyped, itemProgress, setName, keepMemos,
 } from './src/lib/prescription.js'
 import { liftVolume, liftsIn, liftSummary, rememberedWeightMode, liftsDone } from './src/lib/lifts.js'
@@ -1123,15 +1123,15 @@ t('tickSet marks a set done with the typed mark, and takes it off again; numbers
   assert.equal('typed' in off.blocks[1].items[0].sets[0], false)
   assert.equal('ticked' in off.blocks[1].items[0].sets[0], false)
   assert.equal(off.blocks[1].items[0].sets[0].weight, 90)
-  // A number typed is logged (typed) but not ticked: an edit is not a tick (#111).
+  // Entered numbers and accepted targets both show a check. Only the tap is reversible.
   const typed = patchSet(p, 'b1i0', 'b1i0s1', { weight: 95 }).blocks[1].items[0].sets[1]
-  assert.equal(setTicked(typed), false, 'stepping a weight lit the set\'s ✓')
+  assert.equal(setTicked(typed), false, 'stepping a weight made the set reversible')
   assert.ok(setEdited(typed) && setLogged(typed), 'a typed number is the log (D11)')
 })
 
-t('#111 A F1: tune the weight, lift, tap ✓ — the set stays logged; only a tick comes off', () => {
+t('explicitly accepted targets and older typed sets both count as logged', () => {
   const p = threeBlocks()
-  // +5 on set 1's weight, then the tap the ✓ makes (SetTick: onToggle(!on), on = setTicked).
+  // Older clients could explicitly accept a set after editing it.
   const edited = patchSet(p, 'b1i0', 'b1i0s0', { weight: 95 })
   const s0 = edited.blocks[1].items[0].sets[0]
   const tapped = tickSet(edited, 'b1i0', 'b1i0s0', !setTicked(s0))
@@ -1149,7 +1149,7 @@ t('#111 A F1: tune the weight, lift, tap ✓ — the set stays logged; only a ti
   assert.equal(itemTicked(both.blocks[1].items[0]), false, 'edits alone finished the exercise')
   assert.equal(firstUnticked(both), 'b1i0')
   assert.equal(planProgress(both).done, 2, 'the Today row must still count edited sets as logged (D11)')
-  // A set ticked before the mark existed (typed alone) reads edited: logged, and a tap ticks it.
+  // A set ticked before the mark existed carries typed alone.
   const old = { id: 'x', reps: 10, weight: 90, typed: true }
   assert.ok(setEdited(old) && !setTicked(old))
   // Added sets and kept plans carry neither mark; a revision keeps the tick where it keeps the typing.
@@ -1157,6 +1157,18 @@ t('#111 A F1: tune the weight, lift, tap ✓ — the set stays logged; only a ti
   assert.equal('ticked' in dropEmptyBlocks(tapped).blocks[1].items[0].sets[0], false)
   const revised = keepTyped(tapped, normalizePrescription(tapped, { liftField }))
   assert.equal(revised.blocks[1].items[0].sets[0].ticked, true, 'a revision dropped the tick')
+})
+
+t('resume skips typed sets, typing stays on the open exercise until its last tick', () => {
+  const first = patchSet(threeBlocks(), 'b1i0', 'b1i0s0', { weight: 95 })
+  assert.equal(firstUnlogged(first), 'b1i0')
+  const both = patchSet(first, 'b1i0', 'b1i0s1', { weight: 95 })
+  assert.equal(firstUnlogged(both), 'b2i0')
+  assert.equal(doingFocus(both, 'b1i0'), 'b1i0')
+  const finished = tickSet(tickSet(both, 'b1i0', 'b1i0s0', true), 'b1i0', 'b1i0s1', true)
+  assert.equal(doingFocus(finished, 'b1i0'), 'b2i0')
+  assert.equal(doingFocus(tickSet(both, 'b2i0', 'b2i0s0', true), 'b2i0'), null)
+  assert.equal(firstUnlogged(threeBlocks(), true), null)
 })
 
 t('firstUnticked is the first exercise with a set to do; null once every set is ticked', () => {

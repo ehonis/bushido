@@ -3,6 +3,9 @@
  * unchanged and in their old relative order. A case is [name, element | null, assert?].
  */
 import { renderToString } from 'react-dom/server'
+import { firstExercise, trainingWeek } from '../src/lib/trainingday.js'
+import { liftFieldOf } from '../src/lib/lifts.js'
+import { isDone } from '../src/lib/store.js'
 import { TodayTab } from '../src/tabs.jsx'
 import { DaySwitcher } from '../src/dayswitcher.jsx'
 import { EmptyDay } from '../src/daylist.jsx'
@@ -20,6 +23,29 @@ import {
 } from './fixtures.jsx'
 
 export default [
+  ['Starting a lift places just the first movement, then opens the same workout from Today', null, () => {
+    const key = liftFieldOf(starter).exercises[0].key
+    const place = (entries, key) => firstExercise({ plan: starter, entries, key, date: TODAY })
+    if (place([], 'unknown-key')) throw new Error('unavailable exercise put on the day')
+    const first = place([], key)
+    const item = first.data.plan.blocks[0].items[0]
+    if (item.exercise !== key || item.sets.length !== 1 || setHasNumber(item.sets[0]) || isDone(first)) {
+      throw new Error('a new session needs one blank set and no credit')
+    }
+    const rest = starter.dailyMenu.find(opt => opt.role === 'rest')
+    const restEntry = { ...first, data: { optId: rest.id, slot: 'main', level: 0, done: true, out: {} } }
+    const restHtml = renderToString(<TodayTab plan={starter} entries={[restEntry]} upsertEntry={noop} deleteEntry={noop} />)
+    if (restHtml.includes('Pick your first exercise') || !restHtml.includes('Start lifting') ||
+      restHtml.indexOf('Start lifting') < restHtml.indexOf(rest.name)) throw new Error('a rest day should lead the day')
+    const second = place([first], key)
+    if (second.id === first.id || second.data.slot !== 'extra') throw new Error('a second workout replaced the first')
+    const week = trainingWeek([first, { ...first, deleted: true }, ...LEGACY], TODAY)
+    if (week.length !== 7 || week.find(d => d.selected)?.planned !== 1) throw new Error('wrong plan count on the week')
+    const html = renderToString(<TodayTab plan={starter} entries={[first]} upsertEntry={noop} deleteEntry={noop} />)
+    if (!html.includes('Open workout') || !html.includes(item.name) || html.includes('Nothing logged today')) {
+      throw new Error('one lift should open directly from Today')
+    }
+  }],
   /*
    * A DAY STILL TO COME (#94, A F8): "Nothing planned yet" was a dead end; it now
    * offers the one way in, worded with the day the planner puts it on. A day
@@ -242,19 +268,19 @@ export default [
    * renders, it just starts arguing with them again. Each one asserts an ABSENCE,
    * which is exactly the kind of thing that regresses without anybody noticing.
    */
-  ['TodayTab(empty day offers nothing)', <TodayTab plan={plan}
+  ['TodayTab(an empty day starts a lift or opens the planner without recommending a session)', <TodayTab plan={plan}
     entries={[]}
     upsertEntry={noop} deleteEntry={noop}
     onPlan={noop} onLog={noop} onRest={noop} />,
     (html) => {
       const t = text(html)
       if (!/Nothing logged today/.test(t)) throw new Error('an empty day does not say it is empty')
-      // The ways in from an empty day (docs/DESIGN.md "Today, first run"): Log a
-      // workout as the one primary, a rest day as a quiet button. Planning lives
-      // behind the +, which is on screen.
-      if (!/<button type="button" class="btn">Log a workout<\/button>/.test(html)) throw new Error('Log a workout is not the primary')
-      if (!/<button type="button" class="btn quiet">Rest day<\/button>/.test(html)) throw new Error('no quiet rest-day button')
-      if (/Plan a workout/.test(t)) throw new Error('Plan a workout is back on the empty day; it is the + menu\u2019s')
+      const actions = ['Start lifting', 'Plan a workout', 'Log a workout', 'Rest day']
+      const positions = actions.map(label => t.indexOf(label))
+      if (positions.some((at, i) => at < 0 || (i && at < positions[i - 1]))) {
+        throw new Error('the empty day should lead with lifting and planning, then logging and rest')
+      }
+      if (!/class="btn quiet">Rest day<\/button>/.test(html)) throw new Error('no quiet rest-day button')
       // No paragraph above the buttons (#41).
       if (/arrives with the sets already written|also lives on the/.test(t)) throw new Error('the empty day\u2019s paragraph is back')
       // The plan's cards moved into Log a workout on 2026-10-14; a second door to

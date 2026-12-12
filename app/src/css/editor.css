@@ -233,8 +233,12 @@
    searching are one mechanism. They came across from the log's own picker when
    the two became one; the planner's version never had them. */
 .expick-groups {
-  display: flex; flex-wrap: wrap; gap: var(--sp-2);
+  display: flex; overflow-x: auto; gap: var(--sp-2);
   padding: var(--sp-2); border-bottom: 1px solid var(--line);
+}
+.expick-heading {
+  padding: var(--sp-3) var(--sp-3) var(--sp-1); margin: 0;
+  font-size: var(--fs-label); font-weight: 600; color: var(--ink-dim);
 }
 .expick-groups .implchip { font-size: var(--fs-label); min-height: var(--tap); }
 .expick-list { max-height: 260px; overflow-y: auto; }
@@ -279,10 +283,10 @@
 .exlog-head .bodymap, .liftpick-hit .bodymap, .expick-row .bodymap { margin-right: 2px; }
 .presc-prior {
   display: flex; gap: var(--sp-2); align-items: baseline;
-  margin: var(--sp-2) 0 2px; font-size: var(--fs-label); color: var(--ink-faint);
+  margin: var(--sp-2) 0 2px; font-size: var(--fs-label); color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
 }
-.presc-prior strong { color: var(--ink-dim); font-weight: 600; }
+.presc-prior strong { color: var(--ink); font-weight: 600; }
 
 /* Which quota each BLOCK fills — a run and a lift in one trip count separately. */
 .blockquota { margin: 0 0 var(--sp-2); }
@@ -350,8 +354,34 @@
 
 /* ------------------------------------------- doing mode and block menu (#79) */
 
+/* Keep the numbered controls on one work surface. Closed movements read
+   as a list, with one segment per exercise above, sized by its set count. */
+.presc.doing .presc-item[data-open="true"] { border-color: var(--line-strong); padding-block: var(--sp-3); }
+.presc.doing .presc-item[data-open="true"] .presc-itemname { font-size: var(--fs-title); }
+.presc.doing .presc-item[data-open="false"] {
+  padding-inline: var(--sp-1); margin-bottom: var(--sp-1); background: transparent;
+  border: 0; border-radius: 0; border-bottom: 1px solid var(--line);
+}
+.presc-track { display: flex; gap: var(--sp-1); margin-bottom: var(--sp-3); }
+.presc-track > span {
+  height: var(--sp-1); overflow: hidden; background: var(--line-strong); border-radius: var(--r-pill);
+}
+.presc-track > span > span { display: block; height: 100%; background: var(--accent); }
+.presc.doing .presc-itemfoot { gap: var(--sp-2); margin-top: var(--sp-4); flex-wrap: wrap; }
+.presc.doing .presc-itemfoot .btn.quiet.presc-adddrop,
+.presc.doing .presc-more-set {
+  margin: 0; padding: 0 var(--sp-2); min-height: var(--tap); font-size: var(--fs-label);
+}
+.presc.doing .presc-addmemo, .presc.doing .presc-itemedit { margin-left: auto; }
+.presc.doing .presc-addmemo + .presc-itemedit { margin-left: 0; }
+.presc.doing .presc-itemline { color: var(--ink-dim); }
+.presc.doing .presc-add {
+  color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line);
+  margin-top: var(--sp-2); font-weight: 600;
+}
+
 /* A set's ✓, at the row's START (exercises.jsx `SetTick`, #93), where the set's
-   number is when planning: the set's number until it is ticked, a check on the
+   number is when planning: the set's number until it is logged, a check on the
    accent tint after. 44px and 16px clear of the reps' −, the stepper button
    pressed least; at the end it was 9px from the weight's +, the one pressed most. */
 /* Reps and weight still share one row at 390px with 44px boxes: reps is two
@@ -389,9 +419,10 @@
   border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: transparent;
   color: var(--ink-dim); font: inherit; font-size: var(--fs-label); font-variant-numeric: tabular-nums; cursor: pointer;
 }
-.presc-tick.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--ink); }
-/* Edited (#111): a number typed or stepped is logged (D11) but not ticked; a tap ticks it. */
-.presc-tick.edited { border: 2px solid var(--accent-line); color: var(--ink); }
+.presc-tick.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.presc-tick[data-current] {
+  background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); font-weight: 600;
+}
 .presc-tickn { line-height: 1; }
 .presc-tick.locked { cursor: default; border-style: dashed; }
 /* Not `.empty`: that is the empty-state component, whose padding made a blank set's ✓ 50×66 and wrapped its row (#93). */
@@ -415,11 +446,11 @@
 /* Last time, as a button that fills the blank sets with its numbers (#93). */
 .presc-prior.presc-use {
   width: 100%; min-height: var(--tap); padding: var(--sp-2) var(--sp-3); text-align: left; align-items: center;
-  border: 1px dashed var(--line-strong); border-radius: var(--r-control); background: transparent;
-  font: inherit; font-size: var(--fs-label); color: var(--ink-faint); cursor: pointer;
+  border: 0; border-radius: var(--r-control); background: var(--panel-3);
+  font: inherit; font-size: var(--fs-label); color: var(--ink-dim); cursor: pointer;
 }
 .presc-use > span:first-of-type { flex: 1; min-width: 0; }
-.presc-usego { flex: none; margin-left: auto; color: var(--ink); font-weight: 600; }
+.presc-usego { flex: none; margin-left: auto; color: var(--accent); font-weight: 600; }
 .implswitch {
   display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--tap); padding: 0 var(--sp-3);
   margin: calc(-1 * var(--sp-2)) 0; border-radius: var(--r-pill); border: 1px solid var(--line); background: transparent;

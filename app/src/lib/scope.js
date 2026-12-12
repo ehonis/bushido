@@ -83,6 +83,11 @@ export function activityScopeOf(entry, plan) {
 /** "Climbing", "Lift"… for a first-level key. */
 export const activityName = (key) => ACTIVITY_SCOPES.find(a => a.key === key)?.name || key
 
+/** Old workouts can lack a saved level. Only a real zero or a rest card
+ * marks a rest, so Log and Progress agree about those workouts. */
+export const isRestEntry = (entry, opt) =>
+  opt?.role === 'rest' || Number(entry.data?.level ?? opt?.level) === 0
+
 /** Which lift exercises this entry recorded: logged, or done on its plan (`liftsDone`, D11). */
 function exercisesIn(entry) {
   return liftsDone(entry).map(liftKeyOf).filter(Boolean)
@@ -117,8 +122,7 @@ export function resolveScope({ plan, entries = [], scope = EMPTY_SCOPE, today = 
 
   for (const e of all) {
     const opt = optFor(menu, e.data?.optId)
-    const level = Number(e.data?.level) || 0
-    if (level === 0 || opt?.role === 'rest') { rests.push(e); continue }
+    if (isRestEntry(e, opt)) { rests.push(e); continue }
 
     if (scope.activity && activityScopeOf(e, plan) !== scope.activity) continue
 
