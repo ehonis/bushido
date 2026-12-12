@@ -6,6 +6,7 @@
  * title, and every flip has Undo.
  */
 import { useEffect, useRef, useState } from 'react'
+import { SidePlace, useSidePlace } from './lib/sideplace.js'
 import { Icon } from './lib/icons.jsx'
 import { SessionView, SessionAbout, climbLogLeads } from './session.jsx'
 import { Modal } from './modal.jsx'
@@ -140,6 +141,7 @@ export function SessionSheet({
   const theirs = usePersonCopy(sidePerson?.id, sidePerson?.entryId, sidePerson?.name, sides.remember)
   const suggestion = useNextExercise({ pres, liftField, entries, entryId: entry?.id, partners: sides.partners })
   const theirLog = usePersonLog(sidePerson?.id || null)
+  const { place, scrollPlace } = useSidePlace(people.length ? entry?.id : null, sidePerson, theirs.entry, theirLog)
   const theirEntries = theirLog.ready ? theirLog.entries : []
   // The entry as of the latest render, for writes that land after a tap.
   const latestEntry = useRef(entry)
@@ -299,6 +301,7 @@ export function SessionSheet({
          name, and Remove. */
       onRename={planned && !sidePerson ? () => setRenaming(true) : null}
       footer={footer}
+      scrollPlace={scrollPlace}
     >
       {/* Whose copy this sheet is filling in, pinned while the sheet scrolls. Only on a shared workout. */}
       <PersonSwitch on={on} side={sidePerson?.id || null} onSide={setSide}
@@ -319,6 +322,7 @@ export function SessionSheet({
         <p className="sharednote"><Icon name="ClipboardCheck" size={12} /> {plannedLine(entry, me)}</p>
       )}
 
+      <SidePlace.Provider key={place?.key} value={place}>
       {sidePerson ? (
         <TheirSide details={skip} session={opt} copy={theirs.entry} loading={theirs.loading} error={theirs.error}
           person={sidePerson} ownerOut={entry?.data?.out} onSave={saveTheirs} entries={theirEntries}
@@ -371,6 +375,7 @@ export function SessionSheet({
           onClose={() => setRenaming(false)} />
       )}
       </>)}
+      </SidePlace.Provider>
     </Modal>
   )
 }

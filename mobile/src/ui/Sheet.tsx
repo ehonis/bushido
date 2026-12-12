@@ -29,7 +29,7 @@
 // swipeable set row or a slider inside a sheet silently does nothing. Context
 // (the store, the plan, WHOOP, Strava) still flows through, since a Modal is
 // in the same React tree.
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Dimensions, KeyboardAvoidingView, Modal as RNModal, Platform, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -73,7 +73,7 @@ export function Modal({
   title, sub, status = null, icon, tone, onClose, onRename = null, onDelete = null,
   deleteLabel = 'Remove this session', deleteBody = null,
   dismissable = true, footer, children, scroll = true, bodyStyle,
-  hidden = false, onHidden,
+  hidden = false, onHidden, scrollPlace,
 }: {
   title: string
   sub?: React.ReactNode
@@ -93,6 +93,7 @@ export function Modal({
   /** False when the body is its own list (a FlatList) and must not be wrapped in a ScrollView. */
   scroll?: boolean
   bodyStyle?: StyleProp<ViewStyle>
+  scrollPlace?: { y: number; startDrag(): void; record(y: number): void } | null
   /**
    * Put away for a moment and brought back as it was (#94, F N2): the session
    * sheet while the interval timer it opened is up, because iOS presents one
@@ -111,10 +112,24 @@ export function Modal({
   const [back, setBack] = useState(0)
   useEffect(() => { if (hidden) setBack(scrollY.current) }, [hidden])
   const offset = useMemo(() => ({ x: 0, y: back }), [back])
+  // A late scroll event from the previous side or the loading row can
+  // arrive before the new content is tall enough to reach its offset.
+  const restoring = useRef<number | null>(null)
+  const restore = useCallback(() => {
+    const y = restoring.current
+    if (y !== null) scrollRef.current?.scrollTo({ y, animated: false })
+  }, [])
+  useLayoutEffect(() => {
+    restoring.current = scrollPlace?.y ?? null
+    if (scrollPlace) scrollY.current = scrollPlace.y
+    restore()
+    if (restoring.current === 0) restoring.current = null
+  }, [scrollPlace, restore])
   const scrollTo = useCallback((node: any) => {
     const sv: any = scrollRef.current
     const inner = sv?.getInnerViewRef?.()
     if (!sv || !inner || !node?.measureLayout) return
+    restoring.current = null
     node.measureLayout(inner, (_x: number, y: number) => sv.scrollTo({ y: Math.max(0, y - space[3]), animated: true }), () => {})
   }, [])
   // A page sheet starts below the top of the screen, but KeyboardAvoidingView
@@ -193,7 +208,18 @@ export function Modal({
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
             contentOffset={offset}
-            onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y }}
+            onContentSizeChange={scrollPlace ? restore : undefined}
+            onScrollBeginDrag={() => {
+              restoring.current = null
+              scrollPlace?.startDrag()
+            }}
+            onScroll={(e) => {
+              const y = Math.max(0, e.nativeEvent.contentOffset.y)
+              if (restoring.current !== null && Math.abs(y - restoring.current) > 1) return
+              restoring.current = null
+              scrollY.current = y
+              scrollPlace?.record(y)
+            }}
             scrollEventThrottle={64}
           >
             {body}

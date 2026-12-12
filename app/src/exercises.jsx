@@ -34,6 +34,7 @@
  */
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useCardOpen } from './lib/sideplace.js'
 import { Icon } from './lib/icons.jsx'
 import { NumInput, selectOnFocus } from './numinput.jsx'
 import { setFieldsFor, measureOfItem, timeBox, bumpTime } from './lib/prescription.js'
@@ -615,7 +616,7 @@ export function ExerciseCard({
   onPatch, onPatchSet, onAddSet, onRemoveSet, onClearSet = null, onRemove, doing = false, onTick = null, focus = false, revealOnOpen = false,
   asWritten = false, onFill = null, growFill = false,
 }) {
-  const [open, setOpen] = useState(defaultOpen)
+  const { open, setOpen, restored } = useCardOpen(item, defaultOpen, doing)
   const [about, setAbout] = useState(false)
   // Removing is its own mode (#77): never a ✕ beside a stepper.
   const [editing, setEditing] = useState(defaultEditing)
@@ -623,7 +624,6 @@ export function ExerciseCard({
   const [choosing, setChoosing] = useState(false)
   // The foot's Note asked for a box on a card with no note yet.
   const [noting, setNoting] = useState(false)
-  useEffect(() => { if (doing && defaultOpen) setOpen(true) }, [doing, defaultOpen])
   /*
    * EDIT BELONGS TO THE EXERCISE, NOT THE PLACE (#93, A F1). A plan's item ids
    * are positional, so after Remove the next exercise took this card's place
@@ -683,7 +683,7 @@ export function ExerciseCard({
   const root = useRef(null)
   // A new card, or a sheet resumed partway through, can open below
   // several screens of completed exercises.
-  const was = useRef({ finished, focus: revealOnOpen ? false : focus })
+  const was = useRef({ finished, focus: revealOnOpen && !restored ? false : focus })
   useEffect(() => {
     const move = doingMove(was.current, { finished, focus })
     was.current = { finished, focus }
@@ -693,7 +693,7 @@ export function ExerciseCard({
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     const t = setTimeout(() => root.current?.scrollIntoView?.({ block: 'start', behavior: reduce ? 'instant' : 'smooth' }), 60)
     return () => clearTimeout(t)
-  }, [finished, focus, ticking])
+  }, [finished, focus, ticking, setOpen])
   const fill = onFill && prior && !asWritten ? lastTimeFill(liftField, item, prior, { grow: growFill }) : []
   const copyDown = onFill && !asWritten ? (s) => copyDownWrite(item, s.id, (f) => fillNow.current?.(f), undefined, () => itemNow.current) : null
   const lastTime = prior && <LastTime prior={prior} onUse={fill.length ? () => onFill(fill) : null} />

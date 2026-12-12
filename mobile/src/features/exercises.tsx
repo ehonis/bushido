@@ -23,6 +23,7 @@
  * becomes complete buzzes.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useCardOpen } from '../lib/sideplace.js'
 import { Animated, FlatList, Linking, ScrollView, StyleSheet, View, type TextInputProps } from 'react-native'
 import * as WebBrowser from 'expo-web-browser'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -725,13 +726,12 @@ export function ExerciseCard({
   onPatch, onPatchSet, onAddSet, onRemoveSet, onClearSet = null, onRemove, doing = false, onTick = null, focus = false, revealOnOpen = false,
   asWritten = false, onFill = null, growFill = false,
 }: any) {
-  const [open, setOpen] = useState(defaultOpen)
+  const { open, setOpen, restored } = useCardOpen(item, defaultOpen, doing)
   const [about, setAbout] = useState(false)
   // Removing is its own mode (#77): never a ✕ beside a stepper.
   const [editing, setEditing] = useState(defaultEditing)
   // The foot's Note asked for a box on a card with no note yet.
   const [noting, setNoting] = useState(false)
-  useEffect(() => { if (doing && defaultOpen) setOpen(true) }, [doing, defaultOpen])
   /*
    * EDIT BELONGS TO THE EXERCISE, NOT THE PLACE (#93, A F1). Plan item ids are
    * positional, so after Remove the next exercise took this card's place and its
@@ -789,7 +789,7 @@ export function ExerciseCard({
   const scrollTo = useSheetScroll()
   // A new card, or a sheet resumed partway through, can open below
   // several screens of completed exercises.
-  const was = useRef({ finished, focus: revealOnOpen ? false : focus })
+  const was = useRef({ finished, focus: revealOnOpen && !restored ? false : focus })
   useEffect(() => {
     const move: any = doingMove(was.current, { finished, focus })
     was.current = { finished, focus }
@@ -798,7 +798,7 @@ export function ExerciseCard({
     if (!move.reveal || !scrollTo) return undefined
     const t = setTimeout(() => scrollTo(root.current), 120)
     return () => clearTimeout(t)
-  }, [finished, focus, ticking, scrollTo])
+  }, [finished, focus, ticking, scrollTo, setOpen])
 
   // A set whose every box now has a number is a set done: the success buzz.
   const patchSet = (s: any, patch: any) => {

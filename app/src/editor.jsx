@@ -7,12 +7,13 @@
  * its twin.
  */
 import { useEffect, useRef, useState } from 'react'
+import { useEditorPlace } from './lib/sideplace.js'
 import { Icon } from './lib/icons.jsx'
 import { Popover } from './modal.jsx'
 import {
   prescriptionSteps, itemLine, setLine, patchSet, addSet, clearLiftSet, removeSet, removeItem, patchItem,
   patchBlock, appendLift, moveItem, setCircuit, setTiming, circuitTiming,
-  addBlock, renameBlock, noteBlock, removeBlock, moveBlock, tickSet, firstUnlogged, doingFocus, splitPrescription,
+  addBlock, renameBlock, noteBlock, removeBlock, moveBlock, tickSet, firstUnlogged, splitPrescription,
 } from './lib/prescription.js'
 import { removalWords, syncLine } from './lib/removal.js'
 import { withFills } from './lib/lifts.js'
@@ -442,7 +443,7 @@ export function PrescriptionEditor({
     remove(removeSet(pres, id, setId), removalWords(it, (it?.sets || []).findIndex(s => s.id === setId), { syncedWith }))
   }
   const dropItem = (id) => remove(removeItem(pres, id), removalWords(itemOf(id), null, { syncedWith }))
-  const [shut, setShut] = useState(() => new Set())  // blockIds folded away
+  const { shut, setShut, next, setFocused } = useEditorPlace(pres, doing, asWritten)
   // The block whose ⋯ is open (one at a time), and the one whose note is being written.
   const [menuFor, setMenuFor] = useState(null)
   const [noteFor, setNoteFor] = useState(null)
@@ -459,9 +460,6 @@ export function PrescriptionEditor({
   // each block — six open cards is four screens of steppers to scroll past.
   // Doing: the first with a set still to do, which is where the workout is.
   const allItems = blocks.flatMap(b => b.items || [])
-  const [focused, setFocused] = useState(() => doing ? firstUnlogged(pres, asWritten) : null)
-  const next = doing ? doingFocus(pres, focused, asWritten) : null
-  if (next !== focused) setFocused(next)
   // Open the next unfinished exercise quietly while typing. The scroll
   // position stays with the active inputs until an explicit navigation.
   const firstItemId = doing ? firstUnlogged(pres, asWritten, next) : allItems[0]?.id || null

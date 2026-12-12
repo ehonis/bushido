@@ -257,6 +257,108 @@ test('a partner save that lands after switching sides updates the counts even wh
   }
 })
 
+test('switching lifters restores each scroll position, folded block and open exercise after loading', async () => {
+  const { SessionSheet } = await import('./src/sheet.jsx')
+  const { PlanProvider } = await import('./src/lib/planctx.jsx')
+  const { localIso } = await import('./src/lib/dates.js')
+  const { createRequire } = await import('node:module')
+  const plan = createRequire(import.meta.url)('../test/fixtures/plan.json')
+  const opt = plan.dailyMenu.find(m => m.id === 'planned')
+  const me = { real: { id: 'owner', admin: true }, people: [{ id: 'sam', name: 'Sam' }] }
+  const items = ['Row', 'Curl', 'Press'].map((name, i) => ({
+    id: 'b0i' + i, name, kind: 'lift', sets: [{ id: 's' + i, reps: 8, ticked: i === 0 }],
+  }))
+  const pres = { title: 'Lift', blocks: [{ id: 'b0', name: 'Main', items }, { id: 'b1', name: 'Cool down', items: [] }] }
+  const entry = { id: 'daily', kind: 'daily', date: localIso(),
+    data: { optId: opt.id, plan: pres, out: {}, sharedWith: [{ id: 'sam', entryId: 'daily' }] } }
+  const copy = { ...entry, data: { optId: opt.id, plan: pres, out: {}, sharedFrom: {} } }
+  const original = globalThis.fetch
+  const scrollIntoView = win.HTMLElement.prototype.scrollIntoView
+  let reveals = 0
+  win.HTMLElement.prototype.scrollIntoView = () => { reveals++ }
+  localStorage.clear()
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ entry: copy }) })
+  const { host, done } = await mount(<PlanProvider plan={plan}>
+    <SessionSheet opt={opt} entry={entry} entries={[]} me={me} onSaveEntry={() => {}} onClose={() => {}} />
+  </PlanProvider>)
+  const body = () => host.querySelector('.modal-body')
+  const click = (selector, index) => act(async () => host.querySelectorAll(selector)[index].click())
+  const scroll = y => {
+    body().scrollTop = y
+    body().dispatchEvent(new win.Event('scroll'))
+  }
+  const check = (y, cards, folded) => {
+    assert.equal(body().scrollTop, y)
+    assert.deepEqual([...host.querySelectorAll('.presc-item')].map(el => el.dataset.open === 'true'), cards)
+    assert.equal(Boolean(host.querySelector('.presc-block.shut')), folded)
+  }
+  try {
+    check(0, [false, true, false], false)
+    await click('.presc-itemhead', 1)
+    await click('.presc-itemhead', 2)
+    await click('.presc-blocktoggle', 1)
+    scroll(420)
+    await click('.personbar-btn', 1)
+    check(0, [false, true, false], false)
+    await click('.presc-itemhead', 0)
+    scroll(135)
+    reveals = 0
+    await click('.personbar-btn', 0)
+    check(420, [false, false, true], true)
+    // Sync can assign stable ids while this side is away.
+    copy.data.plan = { ...pres, blocks: [
+      { ...pres.blocks[0], items: items.map(item => ({ ...item, uid: item.name })) },
+      pres.blocks[1],
+    ] }
+    let finishHistory
+    const fetchCopy = globalThis.fetch
+    globalThis.fetch = url => url.endsWith('/state')
+      ? new Promise(resolve => { finishHistory = () => resolve({ ok: true, json: async () => ({ state: { entries: {} } }) }) })
+      : fetchCopy(url)
+    await click('.personbar-btn', 1)
+    check(135, [true, true, false], false)
+    scroll(100) // The shorter layout clamps the scroll while history loads.
+    await act(async () => finishHistory())
+    check(135, [true, true, false], false)
+    await wait(100)
+    assert.equal(reveals, 0, 'the first unfinished exercise stole the restored scroll')
+    await click('.personbar-btn', 0)
+    await click('.personbar-btn', 1)
+    body().dispatchEvent(new win.Event('touchmove', { bubbles: true }))
+    scroll(75)
+    await act(async () => finishHistory())
+    check(75, [true, true, false], false)
+  } finally {
+    await done()
+    globalThis.fetch = original
+    win.HTMLElement.prototype.scrollIntoView = scrollIntoView
+    localStorage.clear()
+  }
+})
+
+test('an exercise that became next while its block was folded opens when unfolded', async () => {
+  const { PrescriptionEditor } = await import('./src/editor.jsx')
+  const { SidePlace } = await import('./src/lib/sideplace.js')
+  const place = { cards: new Map(), folded: new Set() }
+  const blocks = ['Row', 'Curl'].map((name, i) => ({
+    id: 'b' + i, name, items: [{ id: 'b' + i + 'i0', name, kind: 'lift', sets: [{ id: 's' + i, reps: 8 }] }],
+  }))
+  function Workout() {
+    const [pres, setPres] = useState({ blocks })
+    return <SidePlace.Provider value={place}><PrescriptionEditor pres={pres} doing onChange={setPres} /></SidePlace.Provider>
+  }
+  const { host, done } = await mount(<Workout />)
+  const fold = () => act(async () => host.querySelectorAll('.presc-blocktoggle')[1].click())
+  try {
+    await fold()
+    await act(async () => host.querySelector('.presc-tick[data-current]').click())
+    await fold()
+    assert.equal(host.querySelectorAll('.presc-item')[1].dataset.open, 'true')
+  } finally {
+    await done()
+  }
+})
+
 test('entering a set checks it immediately and keeps both fields editable', async () => {
   const { PrescriptionEditor } = await import('./src/editor.jsx')
   const { liftFieldOf } = await import('./src/lib/lifts.js')

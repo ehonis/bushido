@@ -16,7 +16,8 @@
  * previous set carries forward** (`addLiftSet` copies what the user TYPED).
  * **What the user lifted last time is on screen** (`lastLift`).
  */
-import React, { useRef, useState } from 'react'
+import React, { useRef } from 'react'
+import { useCardOpen } from '../lib/sideplace.js'
 import { View } from 'react-native'
 import {
   implementsFor, weightLabelOf, weightModeOf, liftsIn, liftSummary, liftsLine, liftMeasure,
@@ -78,7 +79,7 @@ export function LiftLog({ field, out, entries = [], entryId = null, onSave, hint
   const liftOf = (uid: any) => list.find((l: any) => l.uid === uid)
   const line = (liftsLine as any)(out, field)
   // Open, because on the log side this section IS the form. Foldable all the same.
-  const [open, setOpen] = useState(true)
+  const { open, setOpen } = useCardOpen(null, true)
 
   /*
    * Someone else's copy of a shared workout (SessionLog's `hints`): the owner's
