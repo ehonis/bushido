@@ -11,10 +11,12 @@ import {
   restBackTap, restBumpTap, restPauseTap, restSkipTap, holdStartTap, holdActTap, holdStopTap, holdEndTap,
   skipCircuitTap, circuitSaved, circuitTick, presOf,
 } from './src/lib/runflow.js'
-import { normalizePrescription, prescriptionSteps, emptyRun, blockTimer } from './src/lib/prescription.js'
+import { normalizePrescription, prescriptionSteps, emptyRun, blockTimer, moveItem, removeItem, removeSet, patchSet, clearLiftSet } from './src/lib/prescription.js'
 import { compile, startRun, settle, bump, holdOn, holdConfig } from './src/lib/timer.js'
-import { liftFieldOf } from './src/lib/lifts.js'
-import { togetherItems } from './src/lib/trainer.js'
+import { liftFieldOf, liftsDone } from './src/lib/lifts.js'
+import { applyPlan, applyOut, applyRun, applyDone, togetherItems } from './src/lib/trainer.js'
+import { isDone } from './src/lib/store.js'
+import { localIso } from './src/lib/dates.js'
 
 const require = createRequire(import.meta.url)
 const PLAN = require('../test/fixtures/plan.json')
@@ -64,6 +66,58 @@ test('markTap: the set, the log and the cursor in one write', () => {
   assert.equal(t.cursor, s2.setId)
   assert.equal(t.write[1].out.lifts[0].sets[0].weight, 110)
   assert.ok(!t.write[0].restUntil, 'a lift set started a rest')
+})
+
+test('undoing the only lift clears the implicit start and its logged row', () => {
+  const start = { ...entryOf(LEGS), date: localIso(), data: { ...entryOf(LEGS).data, done: false } }
+  const steps = prescriptionSteps(LEGS)
+  const card = PLAN.dailyMenu.find(o => o.id === 'planned')
+  const saved = applyRun(start, card, ...markTap(start, steps, steps[0], { reps: 5 }).write)
+  assert.ok(isDone(saved))
+  const cleared = applyRun(saved, card, ...unmarkTap(saved, steps[0].setId).write)
+  assert.equal(isDone(cleared), false)
+  assert.deepEqual(cleared.data.out.lifts, [])
+})
+
+test('correcting or clearing a runner row survives logging the next set and moving the exercise', () => {
+  const card = PLAN.dailyMenu.find(o => o.id === 'planned')
+  const plan = normalizePrescription({ title: 'Lifts', blocks: [{ name: 'Main', items: [
+    { kind: 'lift', name: 'Row', sets: [{ reps: 8 }] },
+    ...LEGS.blocks[0].items,
+  ] }] }, { liftField: LIFTS })
+  const start = entryOf(plan)
+  const steps = prescriptionSteps(plan)
+  const first = applyRun(start, card, ...markTap(start, steps, steps[1], { reps: 5, weight: 110 }).write)
+  for (const reordered of [moveItem(plan, steps[1].itemId, 'up').pres, removeItem(plan, steps[0].itemId)]) {
+    const moved = applyPlan(first, card, reordered)
+    const after = prescriptionSteps(reordered)
+    const [one, two] = after
+    const corrected = applyPlan(moved, card, patchSet(reordered, one.itemId, one.setId, { weight: 120 }))
+    const blank = { ...corrected.data.out.lifts[0], sets: [{ reps: '', weight: '' }] }
+    const erased = applyOut(corrected, card, { lifts: [blank] })
+    const resumed = applyRun(erased, card, ...markTap(erased, after, two, { reps: 5, weight: 130 }).write)
+    assert.deepEqual(liftsDone(resumed, resumed.date)[0].sets, [{ reps: 5, weight: 130 }])
+    for (const cleared of [false, true]) {
+      const set = cleared ? { reps: '', weight: '' } : { reps: 5, weight: 120 }
+      const correction = cleared ? clearLiftSet(reordered, one.itemId, one.setId)
+        : patchSet(reordered, one.itemId, one.setId, { weight: 120 })
+      const row = { ...moved.data.out.lifts[0], sets: [set] }
+      assert.equal(row.uid, one.itemId)
+      for (const edited of [applyOut(moved, card, { lifts: [row] }), applyPlan(moved, card, correction)]) {
+        const saved = applyRun(edited, card, ...markTap(edited, after, two, { reps: 5, weight: 130 }).write)
+        assert.deepEqual(liftsDone(saved, saved.date).flatMap(r => r.sets.map(s => s.weight)), cleared ? [130] : [120, 130])
+      }
+    }
+  }
+})
+
+test('restoring a removed set on a skipped lift leaves it skipped', () => {
+  const card = PLAN.dailyMenu.find(o => o.id === 'planned')
+  const plan = structuredClone(LEGS)
+  for (const set of plan.blocks[0].items[0].sets) set.typed = true
+  const skipped = applyDone({ ...entryOf(plan), date: localIso() }, false)
+  const removed = applyPlan(skipped, card, removeSet(plan, 'b0i0', 'b0i0s1'))
+  assert.equal(isDone(applyPlan(removed, card, plan)), false)
 })
 
 test('unmark, skip, unskip, jump: where the cursor goes, and the log only for unmark', () => {

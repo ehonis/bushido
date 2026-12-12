@@ -11,9 +11,11 @@ import { T } from '../ui/Text'
 import { Btn, Card, Empty, Press } from '../ui/kit'
 import { tap } from '../ui/haptics'
 import { Icon } from '../lib/icons'
+import { StartWorkout, WorkoutFocus } from './trainingday'
+import { focusWorkout } from '../lib/trainingday.js'
 import { restStats } from '../lib/stats.js'
 import { totalSets } from './setlog'
-import { liftedLine, liftFieldIn } from '../lib/lifts.js'
+import { liftedLine, liftFieldIn, liftFieldOf } from '../lib/lifts.js'
 import { climbLine } from '../lib/grades.js'
 import { pushToast, dismissToast } from '../lib/toast'
 import { localIso, dayWords, dayPhrase } from '../lib/dates.js'
@@ -107,11 +109,6 @@ function DayList({ rows, onOpen, isFuture, viewIso, onLog = null, onRest = null,
   )
 }
 
-/**
- * An empty day: what goes here, and the ways to put it there. The quick-log rows
- * first, Log a workout as the one primary for anything else, a rest day as a
- * quiet button. No paragraph: the + is on screen, and planning lives behind it.
- */
 export function EmptyDay({ isFuture, viewIso, onLog, onRest, onPlan = null, quick }: {
   onPlan?: (() => void) | null
   isFuture: boolean
@@ -137,16 +134,19 @@ export function EmptyDay({ isFuture, viewIso, onLog, onRest, onPlan = null, quic
   const words = dayWords(viewIso)
   const when = words === 'Today' || words === 'Yesterday' ? words.toLowerCase() : `on ${words}`
   return (
-    <Empty style={{ marginBottom: space[3] }}>
-      <T size={font.title} weight={600} align="center">{`Nothing logged ${when}`}</T>
+    <View style={st.quick}>
+      <View style={st.logHead}>
+        <T size={font.body} weight={600}>Quick log</T>
+        <T size={font.label} dim>{`Nothing logged ${when}`}</T>
+      </View>
       {quick}
       {onLog || onRest ? (
-        <View style={{ alignSelf: 'stretch', gap: space[2] }}>
-          {onLog ? <Btn title="Log a workout" onPress={onLog} /> : null}
-          {onRest ? <Btn kind="quiet" title="Rest day" onPress={onRest} /> : null}
+        <View style={{ flexDirection: 'row', gap: space[2] }}>
+          {onLog ? <Btn flex kind="secondary" title="Log a workout" onPress={onLog} /> : null}
+          {onRest ? <Btn flex kind="quiet" title="Rest day" onPress={onRest} /> : null}
         </View>
       ) : null}
-    </Empty>
+    </View>
   )
 }
 
@@ -168,7 +168,7 @@ export function DaySessions({
   plan, entries, mainEntry, extraEntries,
   onPickMain, onAddExtra, onRemove, onSaveOutputs, onSaveRun, onSavePlan,
   onSetDone, onSetTraining, viewIso, isFuture, onSaveEntry = null,
-  openEntryId = null, onOpened = () => {}, openSheetId = null, onSheetOpened = () => {},
+  openEntryId = null, onOpened = () => {}, openSheetId = null, onSheetOpened = () => {}, onFirstExercise = null, onSharedClose = null,
   onLog = null, onRest = null, onPlan = null, quick = null, onUnplace = null,
 }: any) {
   const [sheet, setSheet] = useState<string | null>(null)   // row key: 'main' | an extra entry id
@@ -311,6 +311,7 @@ export function DaySessions({
   }
 
   const rowFor = (entry: any, opt: any) => ({
+    entry,
     key: entry.id === mainEntry?.id ? 'main' : entry.id,
     name: _titleFor(opt, entry.data?.out, entry.data?.plan),
     state: isRunning(entry) ? 'running' : isDone(entry) ? 'done' : 'open',
@@ -326,6 +327,10 @@ export function DaySessions({
       .filter(Boolean)
       .map((a: any) => ({ key: `adj-${a.id}`, name: a.name, state: 'done', meta: 'Add-on' })),
   ]
+
+  const today = viewIso === todayIso()
+  const focus = today ? focusWorkout(rows, currentMe()) : null
+  const remaining = focus ? rows.filter(r => r !== focus.row) : rows
 
   /** Resolve a row key back to the session and entry it stands for. */
   const resolve = (key: string | null): any => {
@@ -375,6 +380,7 @@ export function DaySessions({
     placed.current = null
     setSheet(null)
     const entry = row?.entry
+    if (entry && currentMe().people?.length > 1) onSharedClose?.()
     if (!onUnplace || !entry || entry.id !== id) return
     const words = (placedUndoText as any)(entry, row.opt, activityFieldOf(plan))
     if (!words) return
@@ -461,13 +467,23 @@ export function DaySessions({
     )
   }
 
+  const dayList = (
+    <DayList rows={remaining} onOpen={openRow} isFuture={isFuture} viewIso={viewIso}
+      onLog={onLog} onPlan={onPlan} quick={quick}
+      // The day the user is LOOKING at, so a forgotten rest day can be logged
+      // from the day it belongs to. Not a future one — resting is not a plan.
+      onRest={onRest && viewIso <= localIso() ? () => onRest(viewIso) : null} />
+  )
+
   return (
     <>
-      <DayList rows={rows} onOpen={openRow} isFuture={isFuture} viewIso={viewIso}
-        onLog={onLog} onPlan={onPlan} quick={quick}
-        // The day the user is LOOKING at, so a forgotten rest day can be logged
-        // from the day it belongs to. Not a future one — resting is not a plan.
-        onRest={onRest && viewIso <= localIso() ? () => onRest(viewIso) : null} />
+      {focus && <WorkoutFocus focus={focus} field={liftFieldOf(plan)} onOpen={openRow} />}
+      {remaining.length > 0 && dayList}
+      {today && (
+        <StartWorkout plan={plan} entries={entries} date={viewIso} save={onSaveEntry}
+          onOpen={onFirstExercise} onPlan={onPlan} compact={rows.length > 0} />
+      )}
+      {rows.length === 0 && dayList}
 
       {open && (
         <SessionSheet
@@ -491,6 +507,11 @@ export function DaySessions({
 }
 
 const st = StyleSheet.create({
+  logHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space[2] },
+  quick: {
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line,
+    gap: space[2], paddingTop: space[3], marginBottom: space[4],
+  },
   // The web's .list-row inside one .card: 52pt, hairlines between.
   row: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: 52, paddingVertical: space[2] },
   rowDivided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },

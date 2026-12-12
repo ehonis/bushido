@@ -18,6 +18,7 @@ import {
 import {
   metricsFor, totalsFor, METRICS, declaredMetrics, pyramidOf, bodyweightSeries, volumeCard,
 } from './src/lib/metrics.js'
+import { logRows, logDays, liftHistory } from './src/lib/feed.js'
 import { climbLine } from './src/lib/grades.js'
 import { timeX, deltaBase } from './src/lib/vizscale.js'
 
@@ -61,6 +62,47 @@ const LOG = [
 
 const res = (scope) => resolveScope({ plan, entries: LOG, scope: { ...ALL, ...scope }, today: TODAY })
 
+check('Log searches movements and partners together, including a shared plan and typed sets', () => {
+  const shared = did(TODAY, 'planned', { activity: 'lift' }, {
+    sharedFrom: { id: 'coach', name: 'René' },
+    plan: {
+      title: 'Push day', why: 'internal-only',
+      blocks: [{ items: [
+        { kind: 'lift', exercise: 'bench-press', name: 'Bench press', sets: [{ reps: 6, weight: 90, typed: true }, { reps: 8, weight: 120 }] },
+        { kind: 'lift', exercise: 'overhead-press', name: 'Overhead press', sets: [{ reps: 6, weight: 55, typed: true }] },
+        { kind: 'lift', exercise: 'squat', name: 'Squat', sets: [{ reps: 5, weight: 130 }] },
+      ] }],
+    },
+  })
+  const rows = logRows(plan, [shared, ...LOG, { ...shared, deleted: true }, { ...shared, kind: 'journal' }], TODAY)
+  const days = logDays(rows, { query: '  RENE bench-press ' })
+  eq(days.length, 1)
+  eq(days[0][1].length, 1)
+  const row = days[0][1][0]
+  eq(row.entry, shared)
+  eq(row.detail, ['Bench press · 1 × 6 @ 90 lb'])
+  eq(logDays(rows, { query: 'benchpress rene' })[0][1][0].detail, row.detail)
+  eq(logDays(rows, { query: 'bench overhead' })[0][1][0].detail.length, 2)
+  eq(logDays(rows, { shared: true }).length, 1)
+  eq(logDays(rows, { query: 'internal-only' }).length, 0)
+  eq(logDays(rows, { query: 'squat' })[0][1][0].detail, [], 'find the plan without reporting an untyped set')
+  eq(logDays(rows, { activity: 'run', query: 'bench' }).length, 0)
+  eq(logDays(rows, { query: 'push day' }).length, 1)
+})
+
+check('Progress groups a lift by workout, even with multiple rows of it, then shows each actual set', () => {
+  const both = lift('2026-09-14', 'bench-press', [{ reps: 5, weight: 165 }])
+  both.data.out.lifts.push({ key: 'bench-press', name: 'Bench press', sets: [{ reps: 6, weight: 120 }] })
+  const entries = [...LOG, both]
+  const rows = liftHistory(plan, { entries }, TODAY)
+  eq(rows[0].key, 'bench-press')
+  eq(rows[0].count, 3)
+  const detail = liftHistory(plan, { entries, exercise: 'bench-press' }, TODAY)
+  eq(detail.length, 3)
+  eq(detail[0].date, 'Yesterday')
+  eq(detail[0].sets, ['1 × 5 @ 165 lb', '1 × 6 @ 120 lb'])
+})
+
 /* ================================================================= scoping === */
 
 check('an empty scope is everything, honestly', () => {
@@ -69,6 +111,18 @@ check('an empty scope is everything, honestly', () => {
   eq(r.entries.length, 12)
   eq(r.rests.length, 1)
   ok(!r.isEmpty)
+})
+
+check('a workout without a saved level counts in both views, while explicit rest still rests', () => {
+  const entries = [
+    did(TODAY, 'log-workout', { activity: 'lift' }, { level: undefined }),
+    did(TODAY, 'log-workout', { activity: 'lift' }, { level: 0 }),
+    did(TODAY, 'off', {}, { level: undefined }),
+  ]
+  const scope = resolveScope({ plan, entries, today: TODAY })
+  eq(scope.entries.length, 1)
+  eq(scope.rests.length, 2)
+  eq(logRows(plan, entries, TODAY).filter(w => !w.rest).length, 1)
 })
 
 check('a rest day is not a workout, and not a gap either', () => {
@@ -461,6 +515,14 @@ check('the route axis is the ladder the log is written on', () => {
   const letters = metric(at([sport('2026-09-02', 10.15), sport('2026-09-09', 11.05)]), 'hardestRoute')
   eq(letters.points.map(p => letters.fmtY(p.y)), ['5.10b', '5.11a'])
   eq(letters.points[1].y - letters.points[0].y, 3, '5.10b, c, d, 5.11a')
+})
+
+check('an open-ended session has no estimated minutes or load until time is recorded', () => {
+  const workout = { plan: { blocks: [], minutes: null }, minutes: null }
+  const totals = out => totalsFor(plan, at([did('2026-09-02', 'planned', out, workout)]))
+  eq(totals({ rpe: 4 }).minutes, 0)
+  eq(totals({ rpe: 4 }).load, 0)
+  eq(totals({ rpe: 4, minutesSpent: 15 }).load, 60)
 })
 
 check('F7: a legacy typed correction is the time, not the card\'s estimate', () => {

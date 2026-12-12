@@ -28,11 +28,13 @@ import { resolveMinutes } from './minutes.js'
 import { optFor } from './menu.js'
 import { sharePeople, sharedPeopleOn, addPerson } from './shared.js'
 import {
-  isLiftOnly, followWeightModes, endCircuit, circuitOnly, circuitEnded, runProgress, prescriptionSteps, finishRun,
-  runOutputs, fillOut, blockTimer, remapRun, circuitTiming,
+  isLiftOnly, correctRunLifts, followRunCorrections, followWeightModes, endCircuit, circuitOnly, circuitEnded, runProgress, prescriptionSteps, finishRun,
+  runOutputs, fillOut, blockTimer, editRunPlan, circuitTiming,
 } from './prescription.js'
 import { compile, settle } from './timer.js'
-import { liftFieldIn } from './lifts.js'
+import { liftFieldIn, liftsIn } from './lifts.js'
+import { formOut } from './category.js'
+import { loggedActivity } from './activities.js'
 import { hasWorkout } from './workout.js'
 
 /**
@@ -339,6 +341,39 @@ export function plannedLine(entry, me = null) {
 
 /* -------------------------------------------------------- writing a side */
 
+function liftSession(entry, opt) {
+  const plan = entry.data?.plan
+  if (plan?.blocks?.some(b => b.items?.length)) return isLiftOnly(plan)
+  return loggedActivity(opt, formOut(entry, opt))?.shape === 'lift'
+}
+
+// A skipped workout can already have sets. Resume when a number is
+// entered or a target accepted, even in a mixed plan. Ignore metadata,
+// reordering and removals, which say nothing about doing the workout.
+function liftNumbers(data) {
+  const sets = liftsIn(data.out).flatMap(row => row.sets || [])
+  for (const step of prescriptionSteps(data.plan)) {
+    if (step.kind === 'lift' && step.set.typed) sets.push(step.set)
+  }
+  return sets.flatMap(set => ['reps', 'weight', 'seconds']
+    .filter(field => set[field] != null && set[field] !== '')
+    .map(field => field + '=' + set[field]))
+}
+
+function resumeLift(entry, data) {
+  const next = { ...entry, data }
+  if (!entry.data?.undone || !entry.date || entry.date > localIso()) return next
+  // Undo of a structural removal restores the original skip too.
+  if (data.plan !== entry.data.plan && prescriptionSteps(data.plan).length !== prescriptionSteps(entry.data.plan).length) return next
+  const before = liftNumbers(entry.data)
+  for (const value of liftNumbers(data)) {
+    const i = before.indexOf(value)
+    if (i < 0) return markDone(next, { restore: true, done: false })
+    before.splice(i, 1)
+  }
+  return next
+}
+
 /**
  * The owner's `saveOutputs` as a pure function: the out, and the name, level and
  * minutes it implies. The owner's store and someone else's side both write
@@ -346,13 +381,15 @@ export function plannedLine(entry, me = null) {
  */
 export function applyOut(entry, opt, out) {
   // A weight mode switched on a logged lift reaches the plan item it came from (#58).
-  const data = followWeightModes(entry.data, { ...entry.data, out }, liftFieldIn(opt))
-  return { ...entry, data: {
+  const next = { ...entry.data, out }
+  if (next.run) next.run = correctRunLifts(entry.data, out)
+  const data = followWeightModes(entry.data, followRunCorrections(entry.data, next), liftFieldIn(opt))
+  return resumeLift(entry, {
     ...data,
     level: levelFor(opt, data.out),
     name: titleFor(opt, data.out, data.plan),
     minutes: resolveMinutes(entry.data, opt, data.out),
-  } }
+  })
 }
 
 /**
@@ -361,12 +398,9 @@ export function applyOut(entry, opt, out) {
  * logged sets became (#58, `followWeightModes`).
  */
 export function applyPlan(entry, opt, plan) {
-  // A run's marks are keyed by set ids, which the edit may have renumbered (a
-  // move, a removal): they follow their sets (`remapRun`).
-  const before = entry.data?.plan
-  const run = entry.data?.run?.sets && before?.blocks ? { run: remapRun(entry.data.run, before, plan) } : {}
+  const run = entry.data?.run?.sets && entry.data.plan?.blocks ? editRunPlan(entry.data, plan) : {}
   const data = followWeightModes(entry.data, { ...entry.data, plan, ...run }, liftFieldIn(opt))
-  return { ...entry, data: { ...data, name: plan.title || entry.data?.name } }
+  return resumeLift(entry, { ...data, name: plan.title || entry.data?.name })
 }
 
 /**
@@ -382,7 +416,7 @@ export function applyRun(entry, opt, run, { out = null, done = undefined, plan =
     data.minutes = resolveMinutes(entry.data, opt, out)
   }
   if (done !== undefined) return markDone({ ...entry, data }, done)
-  return { ...entry, data }
+  return out ? resumeLift(entry, followRunCorrections(entry.data, data)) : { ...entry, data }
 }
 
 /** The done flag alone: the "Mark done" / "Mark undone" tap (`markDone`). */
@@ -402,6 +436,12 @@ export const applyDone = (entry, done) => markDone(entry, done)
  */
 export const canStart = (entry, today = localIso()) => Boolean(entry && !entry.deleted &&
   ((entry.date && entry.date >= today) || !isDone(entry, today)))
+
+// Today's lifts count as the sets are entered. Keep the manual override
+// for corrections to past days and workouts explicitly marked undone.
+export function autoLogsLift(entry, opt, today = localIso()) {
+  return entry?.date === today && !entry.deleted && !entry.data?.undone && liftSession(entry, opt)
+}
 
 /* -------------------------------------------------------------- sides */
 

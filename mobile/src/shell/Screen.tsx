@@ -109,7 +109,7 @@ export function Screen({ children, scroll = true, fabs = true, contentStyle, scr
 const st = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   // .hdr: the mark, the name, the streak, the avatar; nothing else.
-  hdr: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: height.row, paddingHorizontal: space.gutter, paddingVertical: space[2] },
+  hdr: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: height.row, paddingHorizontal: space.gutter, paddingVertical: space[2] },
   title: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[2] },
   streak: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
 })

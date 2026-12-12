@@ -251,8 +251,14 @@ export function useStore() {
     }
   }, [pull])
 
-  const upsertEntry = useCallback((entry) => {
+  // An asynchronous edit can finish after a sheet has unmounted. Apply it
+  // to the live store, allowing the caller to decline a stale write.
+  const upsertEntry = useCallback((entry, amend = null) => {
     const id = entry.id || newId()
+    if (typeof amend === 'function') {
+      entry = amend(stateRef.current.entries[id])
+      if (!entry) return null
+    }
     const stamped = { ...entry, id, updatedAt: nowIso() }
     commitLocal(mergeState(stateRef.current, { entries: { [id]: stamped } }), { dirty: true })
     schedulePush()

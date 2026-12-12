@@ -444,23 +444,25 @@ export function copyExercises(copy, ownerEntry, today = localIso()) {
 export const hasExercises = (ownerEntry) => keyed(ownerEntry?.data?.plan).length > 0
   || (!ownerEntry?.data?.plan && (ownerEntry?.data?.out?.lifts || []).some(l => l?.uid))
 
-/**
- * Which id the copy takes in the other person's log.
- *
- * The SAME id as the owner's entry when it is free there (or already the copy),
- * so a second add, another device or a retry all land on one entry: ids are
- * derivable on purpose (AGENTS.md §4). When that id holds something they logged
- * themselves, the copy becomes an extra on their day, minted by `extraEntryId`
- * like every other extra; the server refuses to overwrite their own entry anyway.
- */
+// A partner's main slot may already be occupied. Remember which owner
+// workout took an extra slot so retries find it, even after another start.
+export function shareSourceOf(entry) {
+  const created = entry.data?.plan?.createdAt
+  return created ? entry.id + '/' + created : entry.id
+}
+
 export function copyIdFor(ownerEntry, theirDay = []) {
-  const optId = ownerEntry?.data?.optId
   const live = (theirDay || []).filter(e => e && !e.deleted)
-  const takenByThem = (id) => live.some(e => e.id === id && !e.data?.sharedFrom)
-  if (!takenByThem(ownerEntry.id)) return ownerEntry.id
-  const base = extraEntryId(ownerEntry.date, optId, live)
-  if (!takenByThem(base)) return base
-  return extraEntryId(ownerEntry.date, optId, live, { fresh: true })
+  const source = shareSourceOf(ownerEntry)
+  const existing = live.find(e => {
+    if (!e.data?.sharedFrom || e.data.sharedFrom.off) return false
+    if (e.data.sharedSource) return e.data.sharedSource === source
+    // Older copies lack a source. A known link is handled by addPerson.
+    return e.id === ownerEntry.id && e.data.plan?.createdAt === ownerEntry.data?.plan?.createdAt
+  })
+  if (existing) return existing.id
+  if (!live.some(e => e.id === ownerEntry.id)) return ownerEntry.id
+  return extraEntryId(ownerEntry.date, ownerEntry.data?.optId, live, { fresh: true })
 }
 
 /**
@@ -481,6 +483,7 @@ export function sharedCopy(ownerEntry, { id, session = null, owner = null, today
     done: false,
     out: sharedOut(d.out, session),
     sharedFrom: { id: owner?.id || 'owner', name: owner?.name || '' },
+    sharedSource: shareSourceOf(ownerEntry),
   }
   if (d.minutes !== undefined) data.minutes = d.minutes
   if (d.training === false) data.training = false
@@ -546,8 +549,11 @@ export async function addPerson({ ownerEntry, person, session = null, owner = nu
     const id = copyIdFor(ownerEntry, day)
     const existing = day.find(e => e.id === id && !e.deleted && e.data?.sharedFrom)
     try {
-      const copy = existing || await api.putPersonEntry(person.id, sharedCopy(ownerEntry, { id, session, owner }))
-      return { copy, ownerEntry: withSharedPerson(ownerEntry, person.id, id) }
+      const copy = existing || await api.putPersonEntry(person.id, sharedCopy(ownerEntry, { id, session, owner }), { createOnly: true })
+      if (!copy || copy.deleted || copy.data.sharedSource !== shareSourceOf(ownerEntry) && !existing) {
+        throw new Error('Could not create the shared workout')
+      }
+      return { copy, created: !existing, ownerEntry: withSharedPerson(ownerEntry, person.id, id) }
     } catch (err) {
       // They logged something under that id between the read and the write: read again, once.
       if (err?.code !== 'not-shared' || attempt) throw err

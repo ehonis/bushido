@@ -112,11 +112,11 @@ function personContext({ readiness = null, plan = null, entries = [], iso = null
  * The server runs on THEIR log, plan and About you; nothing else changes. A list
  * (`forOf`, lib/trainer.js) is several people at once, on the owner's.
  */
-export async function requestWorkout({ kinds, minutes, goal, context, signal, forId = null }) {
+export async function requestWorkout({ kinds, minutes, goal, context, signal, forId = null, nextExercise = false }) {
   const r = await fetch('/api/plan/workout', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ kinds, minutes, goal, context, ...(forId ? { for: forId } : {}) }),
+    body: JSON.stringify({ kinds, minutes, goal, context, ...(forId ? { for: forId } : {}), ...(nextExercise ? { nextExercise } : {}) }),
     signal,
   })
   const body = await r.json().catch(() => ({}))

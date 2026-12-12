@@ -48,9 +48,85 @@
 /* A meta line (MetaLine) wraps between its pieces, never inside one. */
 .meta-bit { white-space: nowrap; }
 
-/* An empty day: what goes here, then the ways to put it there. */
-.dl-empty { margin-bottom: var(--sp-3); }
-.dl-empty-title { margin: 0; font-size: var(--fs-title); font-weight: 600; color: var(--ink); }
-.dl-empty-acts { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; max-width: 320px; }
-/* The quick rows span the same width as the buttons under them, not their text's. */
-.dl-empty .quicklog { width: 100%; max-width: 320px; }
+/* Pick a training day directly. Filled marks are logged, outlines are planned. */
+.training-week {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-bottom: var(--sp-4);
+}
+.training-week button {
+  display: grid; min-height: var(--h-row); justify-items: center; gap: var(--sp-1); padding: var(--sp-2) 0;
+  border: 0; border-radius: var(--r-control); background: transparent;
+  color: var(--ink-dim); font: inherit; font-size: var(--fs-caption); cursor: pointer;
+}
+.training-week button:hover { background: var(--panel-2); }
+.training-week strong { font-size: var(--fs-title); color: var(--ink); font-variant-numeric: tabular-nums; }
+.training-week button:disabled { opacity: 0.35; cursor: default; }
+.training-week button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+.training-week [aria-pressed=true] strong, .training-week [aria-pressed=true] .day-marks { color: inherit; }
+.day-marks { display: flex; gap: var(--sp-1); height: var(--sp-1); color: var(--accent); }
+.day-marks i { width: var(--sp-1); border-radius: var(--r-pill); background: currentColor; }
+.day-marks i.planned { background: transparent; border: 1px solid; }
+
+.focus-action, .start-workout > button, .start-partner button {
+  font: inherit; color: var(--ink); border: 0; text-align: left; cursor: pointer;
+}
+.workout-focus {
+  display: grid; gap: var(--sp-3); width: 100%; margin-bottom: var(--sp-3);
+  background: var(--panel); padding: var(--pad-card); border-radius: var(--r-sheet); border: 1px solid var(--line-strong);
+}
+.focus-head { display: flex; align-items: center; gap: var(--sp-3); }
+.focus-text { flex: 1; min-width: 0; display: grid; gap: var(--sp-1); overflow-wrap: anywhere; }
+.focus-text strong { font-size: var(--fs-screen); line-height: var(--lh-screen); font-weight: 600; }
+.focus-meta { color: var(--ink-dim); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+.focus-meta .meta-bit { white-space: normal; }
+.focus-track { height: var(--sp-1); border-radius: var(--r-pill); overflow: hidden; background: var(--panel-3); }
+.focus-track > span { display: block; height: 100%; background: var(--accent); }
+.focus-next { font-weight: 500; overflow-wrap: anywhere; }
+.focus-sides { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.focus-sides .focus-action {
+  flex: 1 1 118px; background: var(--who); overflow-wrap: anywhere;
+}
+.focus-sides .focus-action svg { flex: none; }
+.start-workout {
+  display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-4);
+}
+.start-workout > button, .focus-action, .start-partner button {
+  display: flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  padding: var(--sp-2); min-height: var(--h-control); border-radius: var(--r-control);
+  background: var(--panel-2); font-weight: 600;
+}
+.start-workout > button { flex-grow: 1; font-size: var(--fs-label); }
+.start-workout:not(.compact) > .start-lifting + button { flex-grow: 2; }
+.start-workout:not(.compact) > .start-lifting, .focus-action { background: var(--accent); color: var(--on-accent); }
+.start-workout:not(.compact) > .start-lifting {
+  width: 100%; gap: var(--sp-4); padding: var(--sp-4); border-radius: var(--r-card);
+}
+.start-lifting > span { display: grid; gap: var(--sp-1); font-weight: 400; }
+.start-workout:not(.compact) .start-lifting > span { flex: 1; }
+.start-lifting strong { font-weight: 600; }
+.start-workout:not(.compact) .start-lifting strong { font-size: var(--fs-screen); line-height: var(--lh-screen); }
+.start-workout > button:hover, .focus-action:hover { filter: brightness(1.1); }
+.start-workout > button:active, .focus-action:active { transform: translateY(1px); }
+.start-partner { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.start-partner button { padding-inline: var(--sp-3); font-size: var(--fs-label); }
+.start-partner button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.first-exercise .expick-list { max-height: 50dvh; }
+
+.dl-empty { margin-bottom: var(--sp-4); }
+.dl-empty-title { margin: 0; font-size: var(--fs-body); font-weight: 500; color: var(--ink-dim); }
+.dl-empty-acts { display: flex; gap: var(--sp-2); width: 100%; }
+.dl-empty-acts button.btn { flex: 1; }
+.day-log { padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.day-log-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.day-log-head strong { font-size: var(--fs-body); font-weight: 600; }
+.day-log .quicklog { margin-block: var(--sp-2); }
+.day-log .quicklog .list-row { min-height: var(--h-control); }
+.day-log .quicklog .list-row > svg { color: var(--ink-dim); }
+
+@media (min-width: 1024px) {
+  .training-week { gap: var(--sp-1); }
+}
+
+.habit-history summary {
+  display: list-item; min-height: var(--tap); padding-block: var(--sp-3);
+  color: var(--ink-dim); font-size: var(--fs-label); cursor: pointer;
+}

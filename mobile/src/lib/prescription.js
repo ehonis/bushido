@@ -622,10 +622,11 @@ export function carryForward(run, steps, step) {
  * the log says what happened, and whether it was done is the entry's (`isDone`),
  * not a row of zeroes in the volume chart.
  */
-export function runOutputs(pres, run, out = {}) {
+export function runOutputs(pres, run, out = {}, previousRun = null) {
   const next = { ...out }
 
   const lifts = []
+  let hadLift = false
   let poolDistance = 0
   let poolUnit = null
   let distance = 0
@@ -633,6 +634,7 @@ export function runOutputs(pres, run, out = {}) {
 
   for (const b of pres?.blocks || []) {
     for (const it of b.items) {
+      if ((it.kind === 'lift' || b.circuit) && it.sets.some(s => previousRun?.sets?.[s.id])) hadLift = true
       // A circuit's exercise: one logged row, a set per round it was done in.
       if (b.circuit) {
         const row = circuitRow(it, run?.sets?.[it.sets[0]?.id])
@@ -681,7 +683,13 @@ export function runOutputs(pres, run, out = {}) {
     }
   }
 
-  if (lifts.length) next.lifts = lifts
+  // Runner ids are positional and can change after a move. Replace
+  // that whole group, even when its last set was cleared. Rows added by
+  // hand use the exercise key and a suffix (lifts.js nextUid).
+  if (lifts.length || hadLift) {
+    const other = Array.isArray(out.lifts) ? out.lifts.filter(row => !/^b\d+i\d+$/.test(row?.uid)) : []
+    next.lifts = [...lifts, ...other]
+  }
   if (poolDistance > 0) next.poolDistance = Math.round(poolDistance)
   if (distance > 0) next.distance = Math.round(distance * 100) / 100
   // A workout that was nothing but circuits was timed by them, pauses left out:
@@ -1018,10 +1026,10 @@ function appendNamed(pres, name) {
  * (`sameItems`) and its sets follow it, set by set. An item the user deleted
  * takes its logged sets with it, which is correct — the user deleted it.
  */
-export function remapRun(run, before, after) {
+export function remapRun(run, before, after, pairs = sameItems(before, after)) {
   if (!run?.sets) return run
   const ids = new Map()
-  for (const [a, b] of sameItems(before, after)) {
+  for (const [a, b] of pairs) {
     a.sets.forEach((st, k) => { if (b.sets[k]) ids.set(st.id, b.sets[k].id) })
   }
   const sets = {}
@@ -1031,6 +1039,48 @@ export function remapRun(run, before, after) {
   }
   const skipped = (run.skipped || []).map(id => ids.get(id)).filter(Boolean)
   return { ...run, sets, skipped, cursor: ids.get(run.cursor) || null }
+}
+
+// A runner set can be corrected in either editor. Move its compact
+// logged row with the same item as its marks, and apply number edits to
+// both copies. An untouched target never replaces a runner actual.
+export function editRunPlan(data, plan) {
+  const pairs = sameItems(data.plan, plan)
+  const run = remapRun(data.run, data.plan, plan, pairs)
+  if (!data.out?.lifts?.length) return { run }
+  const matches = new Map(pairs)
+  const updates = new Map()
+  for (const { item, row } of loggedPairs(data)) {
+    const next = matches.get(item)
+    if (!next) {
+      if (item.sets.some(set => data.run.sets[set.id])) updates.set(row, null)
+      continue
+    }
+    let index = 0
+    const sets = [...(row.sets || [])]
+    for (const [i, old] of item.sets.entries()) {
+      const mark = data.run.sets[old.id]
+      if (!mark || mark.rounds) continue
+      const slot = index++
+      const set = next.sets[i]
+      if (!set || item.sets.length !== next.sets.length) continue
+      const changed = SET_FIELDS.filter(f => old[f] !== set[f])
+      if (!changed.length && set.typed === old.typed) continue
+      if (!setHasNumber(set)) {
+        delete run.sets[set.id]
+        sets[slot] = null
+      } else if (set.typed) {
+        const actual = { ...mark }
+        for (const field of changed.length ? changed : SET_FIELDS) actual[field] = set[field]
+        run.sets[set.id] = { ...cleanActual(actual), at: mark.at }
+        const measure = measureOfItem(next) === 'time' ? 'seconds' : 'reps'
+        sets[slot] = { ...sets[slot], [measure]: actual[measure] ?? '', weight: actual.weight ?? '' }
+      }
+    }
+    updates.set(row, { ...row, uid: next.id, sets: sets.filter(Boolean) })
+  }
+  const lifts = data.out.lifts.map(row => updates.has(row) ? updates.get(row) : row).filter(Boolean)
+  return { run, out: { ...data.out, lifts } }
 }
 
 /**
@@ -1244,16 +1294,23 @@ const mapItem = (pres, itemId, fn) => reindex({
  * A number typed into one set. The set says so (`typed: true`): on a shared
  * workout a change from the other side never takes a set someone filled in
  * (server/sharedsync.js `typedOn`), and only the marker tells a number typed on
- * the sheet from a target the plan arrived with. Only a CHANGE marks it: a
- * patch that leaves the number as it was is not typing. A plan being built is
+ * the sheet from a target the plan arrived with. Retyping a displayed target
+ * counts too when the editor reports an input event. A plan being built is
  * all targets, so `dropEmptyBlocks` clears the marker as it is kept.
  */
-export const patchSet = (pres, itemId, setId, patch) =>
+export const patchSet = (pres, itemId, setId, patch, { entered = false } = {}) =>
   mapItem(pres, itemId, it => ({
     ...it,
-    sets: it.sets.map(s => (s.id === setId
-      ? { ...s, ...patch, ...(SET_FIELDS.some(f => f in patch && patch[f] !== s[f]) ? { typed: true } : {}) }
-      : s)),
+    sets: it.sets.map(s => {
+      if (s.id !== setId) return s
+      const next = { ...s, ...patch }
+      if ((entered && setHasNumber(patch)) || SET_FIELDS.some(f => next[f] !== s[f])) {
+        next.typed = true
+        // Once corrected, these are entered numbers, even on a previously accepted target.
+        delete next.ticked
+      }
+      return next
+    }),
   }))
 
 /**
@@ -1309,6 +1366,15 @@ export const addSetLike = (pres, itemId, like = null) =>
     if (like?.unit) row.unit = str(like.unit, 12)
     return { ...it, sets: [...it.sets, row] }
   })
+
+// Clearing a lift keeps the shared row and its notes. A numbered target
+// would count as lifted again after midnight on a completed workout.
+export const clearLiftSet = (pres, itemId, setId) =>
+  mapItem(pres, itemId, it => ({
+    ...it,
+    sets: it.sets.map(s => s.id === setId
+      ? { ...unmarked(s), reps: null, weight: null, seconds: null, distance: null } : s),
+  }))
 
 export const removeSet = (pres, itemId, setId) =>
   mapItem(pres, itemId, it => {
@@ -1438,6 +1504,47 @@ function loggedPairs(data) {
     const row = rows.find(r => r?.uid === item.id && r.name === item.name && r.key === item.exercise && r.implement === item.implement)
     return row ? [{ item, row }] : []
   })
+}
+
+// The runner writes a compact row in plan order, omitting skipped and
+// untouched sets. Feed corrections in that row back to the corresponding
+// marks so the next runner write cannot restore the old numbers.
+export function correctRunLifts(before, out) {
+  const run = before.run
+  if (!run?.sets || before.out?.lifts === out?.lifts) return run
+  const sets = { ...run.sets }
+  for (const { item, row } of loggedPairs(before)) {
+    const edited = out?.lifts?.find(r => r.uid === row.uid)
+    if (edited?.sets === row.sets) continue
+    const marked = item.sets.filter(s => sets[s.id] && !sets[s.id].rounds)
+    marked.forEach(({ id }, i) => {
+      const actual = edited?.sets?.[i]
+      if (setHasNumber(actual)) sets[id] = { ...cleanActual(actual), at: sets[id].at }
+      else delete sets[id]
+    })
+  }
+  return { ...run, sets }
+}
+
+// A lift corrected on the sheet can also carry a typed mark. Keep that
+// correction aligned when editing or clearing the same set elsewhere,
+// or history would read the cleared value back from the plan.
+export function followRunCorrections(before, after) {
+  if (!before.run?.sets || !after.run?.sets || !after.plan) return after
+  let plan = after.plan
+  for (const { set, item } of prescriptionSteps(plan)) {
+    const old = before.run.sets[set.id]
+    if (!old || old.rounds || item.kind !== 'lift' || !set.typed) continue
+    const actual = after.run.sets[set.id]
+    if (!actual) {
+      plan = clearLiftSet(plan, item.id, set.id)
+    } else if (old.reps !== actual.reps || old.weight !== actual.weight || old.seconds !== actual.seconds) {
+      plan = patchSet(plan, item.id, set.id, {
+        reps: actual.reps ?? null, weight: actual.weight ?? null, seconds: actual.seconds ?? null,
+      })
+    }
+  }
+  return plan === after.plan ? after : { ...after, plan }
 }
 
 /** An item or row as it is apart from what its weight means: the same before and after only if a write just switched it. */
@@ -1653,24 +1760,9 @@ export function moveBlock(pres, blockId, dir) {
 
 /* ------------------------------------------------- a set, ticked off (#79)
  *
- * The sheet's doing mode has a ✓ on every set row: "I did this set as it
- * says". That IS the log (D11, AGENTS.md §6.4 "Planned lifts are the log"), so
- * the tick writes the same mark a typed number leaves (`typed`), which is what
- * `liftsDone` reads on the plan's own day and what makes a plan for today
- * touched, and so done (D10). A tick is never a number: nothing is copied
- * anywhere, and a set with no number cannot be ticked (`setHasNumber`), because
- * the log would hold nothing for it and a ✓ must always mean logged.
- *
- * EDITED IS NOT TICKED (#111, A F1). A tick also writes its own mark,
- * `ticked`, because a number typed or stepped leaves `typed` too: with one mark
- * for both, "+5 on the weight, lift, tap ✓" lit the ✓ on the +5 and the tap
- * took it off, un-logging the set and putting today's plan back to Planned. So
- * the ✓ shows `ticked` (`setTicked`); a set only edited (`setEdited`) still
- * counts as logged for every reader (D11) and a tap on it TICKS it. Only a tap
- * on a ticked set takes the tick off, and with it the mark the numbers left:
- * "I did not do this one" (the numbers stay, as targets). Sets ticked before
- * the mark existed carry `typed` alone and read as edited: still logged, one
- * tap from ticked, never un-logged by a tap. Nothing stored is rewritten.
+ * Accept a prefilled set without retyping it. Both an edit and an accepted
+ * target count immediately. Only an explicit tap also sets `ticked` so the
+ * user can reverse that tap without making entered numbers a toggle.
  */
 export const tickSet = (pres, itemId, setId, on) =>
   mapItem(pres, itemId, it => ({
@@ -1689,16 +1781,12 @@ export const unmarked = (s) => {
 }
 
 /**
- * Is this set's ✓ on? Ticked on the plan's own day. `asWritten` is a done plan
- * whose day has passed: there every set with a number is the log, ticked or
- * not, exactly as `liftsDone` reads it (lib/lifts.js).
+ * Explicitly accepted targets may advance the editor. On a past, done
+ * workout, every numbered set is already logged as written.
  */
 export const setTicked = (s, asWritten = false) => setHasNumber(s) && (asWritten || s?.ticked === true)
 
-/**
- * A set whose number was typed or stepped but not ticked: logged (D11, it
- * carries `typed`), shown as edited, and ticked by a tap on its ✓.
- */
+/** A set logged by entering numbers, including older typed-only entries. */
 export const setEdited = (s) => setHasNumber(s) && s?.typed === true && s?.ticked !== true
 
 /** Is this set in the log (D11): ticked, or edited (a number typed into it). */
@@ -1707,12 +1795,28 @@ export const setLogged = (s, asWritten = false) => setTicked(s, asWritten) || se
 /** Does this set hold a number to log? A ✓ on one without is nothing logged. */
 export const setHasNumber = (s) => ['reps', 'weight', 'seconds', 'distance'].some(f => num(s?.[f]) !== null)
 
-/** Is every set of this item done? An item with no sets is not. */
+/** May this item auto-fold without interrupting number entry? */
 export const itemTicked = (it, asWritten = false) => (it?.sets || []).length > 0 && it.sets.every(s => setTicked(s, asWritten))
 
 /** The first item in the workout with a set still to do, or null when every one is done. */
 export const firstUnticked = (pres, asWritten = false) =>
   (pres?.blocks || []).flatMap(b => b.items || []).find(it => !itemTicked(it, asWritten))?.id || null
+
+/** Where to resume an existing session. A number entered on the sheet
+ * already counts as logged, even if the lifter never tapped the check. */
+export function firstUnlogged(pres, asWritten = false, preferred = null) {
+  const items = (pres?.blocks || []).flatMap(b => b.items || [])
+  const pending = it => it.sets?.some(set => !setLogged(set, asWritten))
+  if (preferred && items.some(it => it.id === preferred && pending(it))) return preferred
+  return items.find(pending)?.id || null
+}
+
+/** While typing, keep the active card and its keyboard until the last tick.
+ * Upon finishing or removing it, find the next exercise that needs numbers. */
+export function doingFocus(pres, current, asWritten = false) {
+  const active = (pres?.blocks || []).flatMap(b => b.items || []).find(it => it.id === current)
+  return active && !itemTicked(active, asWritten) ? current : firstUnlogged(pres, asWritten)
+}
 
 /**
  * What doing mode does to one exercise card as a write lands (#94, B F2), from
@@ -1729,9 +1833,9 @@ export function doingMove(before = {}, after = {}) {
 }
 
 /**
- * How far a plan being done on its sheet has got: sets ticked out of every set
+ * How far a plan being done on its sheet has got: sets logged out of every set
  * it holds (#94). The Today row says it ("4 of 18 sets", as a run under way does)
- * once the first set is ticked and until the last, rather than what has been
+ * once the first set is logged and until the last, rather than what has been
  * logged so far ("1 exercise · 1 set · 900 lb" over a plan of six).
  */
 export function planProgress(pres, asWritten = false) {
@@ -1743,7 +1847,7 @@ export function planProgress(pres, asWritten = false) {
  * How far one exercise has got: its sets in the log (`setLogged`: ticked or
  * edited) out of its sets. The card's "2 of 3 done" and the Today row's
  * "4 of 18 sets" (`planProgress`) are both this, so they never disagree (#111
- * review). Whether the card is FINISHED (folds, moves on) is ticks only (`itemTicked`).
+ * review). Only explicit taps auto-fold the card (`itemTicked`).
  */
 export function itemProgress(it, asWritten = false) {
   const sets = it?.sets || []

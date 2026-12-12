@@ -38,6 +38,13 @@
 .outlog { margin-top: var(--sp-4); border-top: 1px solid var(--line); padding-top: var(--sp-4); }
 /* First in the sheet (the workout card's form leads it): no divider above it. */
 .modal-body > .outlog:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
+.workout-details > summary {
+  display: flex; align-items: center; gap: var(--sp-2); min-height: var(--tap);
+  font-size: var(--fs-label); color: var(--ink-dim); cursor: pointer; list-style: none;
+}
+.workout-details > summary::-webkit-details-marker { display: none; }
+.workout-details[open] > summary svg { transform: rotate(90deg); }
+.workout-details[open] > summary { margin-bottom: var(--sp-2); }
 .out-body { display: grid; gap: var(--sp-4); }
 
 .out-field { display: grid; gap: var(--sp-2); }
@@ -364,6 +371,8 @@ button.btn.how-got {
 
 /* Doing mode brings the next exercise into view (#94): a little air above it. */
 .presc.doing .presc-item { scroll-margin-top: var(--sp-3); }
+/* A shared sheet has a sticky switcher above the next exercise. */
+.modal-body:has(.personbar) .presc.doing .presc-item { scroll-margin-top: calc(var(--tap) + var(--sp-8) + var(--sp-3)); }
 
 /* Edit this workout: Remove at its foot, worded, apart from everything (#94). */
 .details-remove { margin-top: var(--sp-6); padding-top: var(--sp-4); border-top: 1px solid var(--line); }

@@ -163,7 +163,7 @@ test('Screen is the only pull to refresh, so none skips the services', () => {
  * (both copies), never an `as any` at the call. A ratchet: these numbers only
  * go down. Lower them when you remove casts.
  */
-const AS_ANY = { total: 217, hot: { 'features/sheet.tsx': 0, 'features/editor.tsx': 1, 'features/exercises.tsx': 3, 'features/runner.tsx': 2 } }
+const AS_ANY = { total: 189, hot: { 'features/sheet.tsx': 0, 'features/editor.tsx': 1, 'features/exercises.tsx': 3, 'features/runner.tsx': 2 } }
 test(`no more \`as any\` than the ratchet (${AS_ANY.total} in mobile/src)`, () => {
   const count = (f) => (read(f).match(/\bas any\b/g) || []).length
   const total = walk('.').reduce((n, f) => n + count(f), 0)

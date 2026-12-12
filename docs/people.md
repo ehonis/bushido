@@ -28,6 +28,15 @@ of AGENTS.md.
   `server.js`). A copy written before #80 has no flag and reads as in step if the sync ever
   stamped it (`inStep` in `lib/shared.js`). Their own sheet says it under "with Alex":
   "Exercises stay in step with Alex's" (`inStepLine`).
+  - **Start lifting** opens the owner’s first set while the partner copy is being created.
+    New copies carry `data.sharedSource`, the owner entry ID and, for a dated prescription,
+    its creation timestamp. A retry can find its own copy even if another workout took the
+    partner’s main slot. The people route checks `createOnly` inside the write. A missing
+    reply triggers a read for that source and version. If the read fails too, the device
+    keeps the IDs and timestamp and retries while Today is open and on return.
+    If the owner removed the workout
+    while the request was in flight, `discardVersion` permits cleanup of the same unaltered,
+    unlinked copy. A late reply attaches to the current owner entry so intervening sets survive.
   - **Sync** ("Keep exercises in step", one switch per person in the sharing panel,
     `sync: true` on the link, on when someone is added). While on, the workout's STRUCTURE is one thing seen from two
     logs: exercises and blocks added, removed, renamed or reordered, and set counts, on

@@ -463,6 +463,20 @@ async function waitFor(fn, label, ms = 8000) {
     eq((await (await get(`${two.base}/api/people/sam/entry?id=nope`, owns())).json()).entry, null)
   })
 
+  await step('shared workouts: concurrent starts and a late rollback cannot erase a newer copy', async () => {
+    const entry = { ...shared, id: shared.id + '-planned', data: { ...shared.data, sharedSource: shared.id } }
+    const write = (e, options) => get(`${two.base}/api/people/sam/entry`, {
+      method: 'POST', headers: { ...json, ...owns().headers }, body: JSON.stringify({ entry: e, ...options }) })
+    eq((await write(entry, { createOnly: true })).status, 200)
+    eq((await write(entry, { createOnly: true })).status, 409)
+    const newer = { ...entry, updatedAt: '2026-10-05T10:00:00Z' }
+    eq((await post('sam', newer)).status, 200)
+    const tomb = { ...entry, deleted: true, updatedAt: '2026-10-05T11:00:00Z' }
+    eq((await write(tomb, { discardVersion: entry.updatedAt })).status, 409)
+    eq((await write(tomb, { discardVersion: newer.updatedAt })).status, 200)
+    eq(samFile().state.entries[entry.id].deleted, true)
+  })
+
   await step('shared workouts: marking her copy merges last-write-wins; a stale write loses', async () => {
     const mark = await post('sam', { ...shared, updatedAt: '2026-10-05T10:00:00Z', data: { ...shared.data, done: true, out: { ...shared.data.out, rpe: 6 } } })
     eq((await mark.json()).entry.data.done, true, 'an existing copy could not be marked done')
@@ -1422,6 +1436,7 @@ process.stdin.on('end', () => {
   fs.appendFileSync(${JSON.stringify(RECORD)}, JSON.stringify({ argv, stdin }) + '\\n')
   const schema = argv[argv.indexOf('--json-schema') + 1] || ''
   const out = schema.includes('"blocks"') ? { title: 'Legs', minutes: 30, why: 'because', changed: 'x', blocks: [{ name: 'Main', items: [{ kind: 'lift', name: 'Squat', sets: [{ reps: 5, weight: 135 }] }] }] }
+    : schema.includes('"exercise"') ? { exercise: 'bench-press', why: 'Pairs with the row.' }
     : { reply: 'hello' }
   process.stdout.write(JSON.stringify({ structured_output: out, model: 'fake' }))
 })
@@ -1503,6 +1518,16 @@ process.stdin.on('end', () => {
     assertSamRun(lastRun(), 'planner')
     eq((await postAi('/api/plan/workout', { kinds: ['legs'], minutes: 30, for: 'owner' }, samH())).status, 403, 'Sam planned for the owner')
     eq((await postAi('/api/plan/workout', { kinds: ['legs'], minutes: 30, for: 'robin' }, samH())).status, 403, 'Sam planned for someone else')
+  })
+
+  await step('ai for everyone: next exercise uses the active log and returns only a key and reason', async () => {
+    const ask = { nextExercise: true, goal: 'What next?', context: 'bent-over-row (2/3 sets logged)' }
+    const response = await postAi('/api/plan/workout', ask, samH())
+    eq(response.status, 200)
+    eq((await response.json()).plan, { exercise: 'bench-press', why: 'Pairs with the row.' })
+    assertSamRun(lastRun(), 'next exercise')
+    ok(lastRun().stdin.includes(ask.context), 'live sets missing from suggestion')
+    eq((await postAi('/api/plan/workout', { ...ask, for: 'sam' }, ownerH())).status, 400)
   })
 
   await step('ai for everyone: the owner planning FOR Sam runs on Sam\'s context, not the owner\'s', async () => {

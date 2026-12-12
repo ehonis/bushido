@@ -34,7 +34,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  prescriptionSteps, runProgress, firstOpen, runElapsed,
+  prescriptionSteps, runProgress, firstOpen, runElapsed, measureOfItem, setHasNumber,
   markSet, unmarkSet, skipSet, unskipSet, endRest, goToSet, finishRun,
   emptyRun, setDraft, carryForward, runOutputs, isLogged, addSetLike, patchRunItem,
   endCircuit, circuitToOpen, nextCircuit,
@@ -67,7 +67,8 @@ export const presOf = (entry) => planShown(entry)
  */
 export function commitOf(entry, nextRun, { outputs = false, done = undefined } = {}) {
   const r = reopened(nextRun, runOf(entry))
-  return [r, { out: outputs ? runOutputs(presOf(entry), r, entry?.data?.out || {}) : null, done }]
+  const out = outputs ? runOutputs(presOf(entry), r, entry?.data?.out || {}, runOf(entry)) : null
+  return [r, { out, done }]
 }
 
 /**
@@ -83,7 +84,13 @@ export function markTap(entry, steps, step, draft) {
 }
 
 /** Undo a set: off the run and the log, and the cursor on it. @returns {RunTap} */
-export const unmarkTap = (entry, setId) => ({ write: commitOf(entry, unmarkSet(runOf(entry), setId), { outputs: true }), cursor: setId })
+export function unmarkTap(entry, setId) {
+  const next = unmarkSet(runOf(entry), setId)
+  // Typing and then erasing the first lift is not a started workout.
+  const empty = next && !Object.keys(next.sets).length && !next.skipped?.length && !next.hold && !next.circuit
+  const run = empty ? { ...next, startedAt: null } : next
+  return { write: commitOf(entry, run, { outputs: true }), cursor: setId }
+}
 
 /** Skip the set the runner is on. The log is untouched. @returns {RunTap} */
 export function skipTap(entry, steps, step) {
@@ -267,7 +274,10 @@ export function useRunner({ entry, onRun, onExit, onFinish = null, shown = true,
   const rest = restClock(run, now)
   const restPaused = restPausedAt(run) != null
   const elapsed = runElapsed(run, now)
-  const done = progress.left === 0 && progress.total > 0
+  // Keep the last set's inputs mounted through every digit, even at 100%.
+  const autoLift = step?.item.kind === 'lift' && measureOfItem(step.item) !== 'time'
+  const [editingLift, setEditingLift] = useState(null)
+  const done = progress.left === 0 && progress.total > 0 && editingLift !== step?.setId
 
   // A timed set's clock (#75), on the run (`run.hold`), so it survives the app closing.
   const hold = step ? holdOn(run, step.setId) : null
@@ -279,7 +289,10 @@ export function useRunner({ entry, onRun, onExit, onFinish = null, shown = true,
   const info = (more = {}) => ({ muted, shown, ...more })
   const send = (/** @type {RunTap} */ tap) => {
     onRun(...tap.write)
-    if (tap.cursor !== undefined) setCursor(tap.cursor)
+    if (tap.cursor !== undefined) {
+      setEditingLift(null)
+      setCursor(tap.cursor)
+    }
   }
 
   // A repaint tick, nothing more: every value on screen is subtracted from Date.now().
@@ -309,7 +322,20 @@ export function useRunner({ entry, onRun, onExit, onFinish = null, shown = true,
     setDraft_(carried ? { ...setDraft(run, step), ...carried } : setDraft(run, step))
   }, [cursor, step?.setId]) // eslint-disable-line react-hooks/exhaustive-deps -- the boxes follow the set, never a sync of the run while typing
 
-  const patch = (p) => setDraft_(d => ({ ...(d || {}), ...p }))
+  // A lift's numbers are the log. Timed work still uses the boxes to set
+  // up the clock. Saving a rep or weight never starts rest or moves focus.
+  const patch = (p) => {
+    const actual = { ...(draft || {}), ...p }
+    setDraft_(actual)
+    if (!autoLift) return
+    setEditingLift(step.setId)
+    if (setHasNumber(actual)) {
+      const next = markSet(run, step, actual)
+      onRun(...commitOf(entry, next, { outputs: true }))
+    } else if (isLogged(run, step.setId)) {
+      send(unmarkTap(entry, step.setId))
+    }
+  }
 
   /** Persist run state, and the outputs it implies where they changed. */
   const commit = useCallback((nextRun, opts = {}) => onRun(...commitOf(entry, nextRun, opts)), [onRun, entry])
@@ -337,6 +363,17 @@ export function useRunner({ entry, onRun, onExit, onFinish = null, shown = true,
     send(jumpTap(entry, setId))
     setListOpen(false)
   }
+
+  const advance = autoLift ? {
+    label: progress.left ? 'Next set' : 'Review workout',
+    go: () => {
+      if (!progress.left) { setEditingLift(null); return }
+      // Continue from the selected exercise. Circle back to earlier
+      // unfinished sets only when there is nothing left ahead.
+      const after = steps.indexOf(step) + 1
+      jump(firstOpen(run, [...steps.slice(after), ...steps.slice(0, after)]))
+    },
+  } : null
 
   const restGoBack = () => send(restBackTap(entry))
   const restBump = (n) => send(restBumpTap(entry, n, Date.now()))
@@ -421,7 +458,7 @@ export function useRunner({ entry, onRun, onExit, onFinish = null, shown = true,
     skipping, askSkipCircuit: () => setSkipping(true), keepCircuit: () => setSkipping(false), skipCircuit,
     circuitBlock, chained, shared, circuitWrite, startCircuit, circuitNext, circuitBack, shareResult, retryShared,
     tick: () => setNow(Date.now()),
-    patch, mark, unmark, skip, unskip, addSet, patchItem, jump,
+    patch, mark, unmark, skip, unskip, addSet, patchItem, jump, advance,
     restGoBack, restBump, restPause, restSkip, beginHold, holdAct, stopHold, finish,
   }
 }

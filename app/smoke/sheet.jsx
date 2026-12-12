@@ -450,6 +450,8 @@ export default [
     entries={priorLifts} onSave={noop} bare />,
     html => {
       const t = text(html)
+      if (!/role="img" aria-label="Set 1 done"/.test(html)) throw new Error('a logged lift has no passive check')
+      if (html.indexOf('workout-details') < html.indexOf('Bent-over row')) throw new Error('the lift is folded with the extras')
       if (/Distance/.test(t)) throw new Error('a lift day is being asked for its distance')
       if (/Elevation|Incline/.test(t)) throw new Error('a lift day is being asked about hills')
       if (!/Bent-over row/.test(t) || !/Shoulder external rotation/.test(t)) {
@@ -463,7 +465,7 @@ export default [
        * bare inputs. `Sheet(a planned session)` pins the same shape from the other
        * side; if these two ever disagree, one of them has grown its own copy.
        */
-      if ((html.match(/class="presc-sets"/g) || []).length !== 1) {
+      if ((html.match(/class="presc-sets doing"/g) || []).length !== 1) {
         throw new Error('exactly one exercise should open, as on the plan side')
       }
       if (/<select/.test(html)) throw new Error('the implement select survived the merge')
@@ -503,7 +505,7 @@ export default [
       // Old address: the label under every set's weight. Absent.
       if (/stepper-swap/.test(html)) throw new Error('a set row still carries the meaning switch')
       // The sets, up to the card's foot or the drop set's own line under them, which is not a set row.
-      const sets = (html.match(/<div class="presc-sets">([\s\S]*?)<div class="presc-(?:dropline|itemfoot)">/) || [])[1] || ''
+      const sets = (html.match(/<div class="presc-sets doing">([\s\S]*?)<div class="presc-(?:dropline|itemfoot)">/) || [])[1] || ''
       if (!sets || /<button/.test(sets.replace(/<button class="stepper-btn"/g, ''))) throw new Error('a button other than ± sits in a set row')
       // New address: one switch per exercise, on the card.
       if ((html.match(/class="modeswitch"/g) || []).length !== 1) throw new Error('not one meaning switch per exercise')
@@ -559,7 +561,7 @@ export default [
       ] } } }}
     entries={[]} onSave={noop} bare />,
     html => {
-      if (!/class="presc-sets"/.test(html)) throw new Error('the card is not open, so this proves nothing')
+      if (!/class="presc-sets doing"/.test(html)) throw new Error('the card is not open, so this proves nothing')
       if (/stepper-swap|modeswitch|ArrowLeftRight|Switch to/.test(html)) throw new Error('a machine lift grew a weight switch')
       if (!/<span class="stepper-label" aria-hidden="true">lb<\/span>/.test(html)) throw new Error('the machine weight lost its plain label')
       if (/presc-mode/.test(html)) throw new Error('a machine lift says a weight mode')
@@ -879,7 +881,7 @@ export default [
    * clock to run, so the sheet is the whole screen — and it must not grow a start
    * button back, which is the only thing a render test can say about it.
    */
-  ['Sheet(a lift-only session offers no clock)', null, () => {
+  ['Sheet(today’s lifts log from set entry, with no clock or Done button)', null, () => {
     const pres = normalizePrescription({
       title: 'Push day', category: 'lift', minutes: 45, why: 'w',
       blocks: [{ name: 'Main', category: 'lift', items: [{
@@ -898,13 +900,7 @@ export default [
       </PlanProvider>)
     const t = text(html)
     if (/Start workout/.test(t)) throw new Error('a lift session is offering a clock again')
-    // The chip by the title (#77), never a footer under the sets.
-    const chip = (h) => (h.match(/<button[^>]*class="done-chip[^"]*"[^>]*>/) || [''])[0]
-    if (/<footer class="modal-foot">/.test(html)) throw new Error('a lift session with nothing to start has a footer (a Close?) under its sets')
-    // Kept for today and untouched, it is not done yet (D10, #74): the chip says so and its tap is Mark done.
-    if (!/aria-checked="false"/.test(chip(html)) || !/title="Mark done"/.test(chip(html)) || !/>Not done</.test(t)) {
-      throw new Error('an untouched plan for today does not read "Not done" with Mark done on its chip')
-    }
+    if (/done-chip|modal-foot/.test(html)) throw new Error('a lifting session asks for separate confirmation')
     const typed = { ...pres, blocks: pres.blocks.map(b => ({ ...b, items: b.items.map(it => ({ ...it, sets: it.sets.map((x, i) => (i ? x : { ...x, typed: true })) })) })) }
     const doneHtml = renderToString(
       <PlanProvider plan={plan}>
@@ -912,8 +908,8 @@ export default [
           onLog={noop} onSave={noop} onSavePlan={noop} onSetDone={noop} onStartWorkout={noop}
           onClose={noop} />
       </PlanProvider>)
-    if (!/aria-checked="true"/.test(chip(doneHtml)) || !/title="Mark undone"/.test(chip(doneHtml))) {
-      throw new Error('with no runner, a set typed in has to make it done, and its chip offer to undo it')
+    if (/done-chip/.test(doneHtml) || !/aria-label="Set 1 done"/.test(doneHtml)) {
+      throw new Error('entering a set should show completion on the set alone')
     }
     // And no rest box anywhere in the editor.
     if (/rest sec/.test(t)) throw new Error('lifting grew a rest interval back')
@@ -1128,7 +1124,7 @@ export default [
    * screen straight away (open, Start, it runs), with the exercise to do now as
    * big as the screen allows, where it is in the round, and what comes next.
    * A lift-only block switched to Circuit offers Start (a plain one does not,
-   * `Sheet(a lift-only session offers no clock)`).
+   * `Sheet(today’s lifts log from set entry, with no clock or Done button)`).
    */
   ['SessionSheet + WorkoutRunner(a circuit entry: Start, then the timer with the exercise on it)', null, () => {
     const pres = setCircuit(normalizePrescription({ title: 'Abs', blocks: [{ name: 'Core', category: 'lift', items: [
@@ -1204,7 +1200,12 @@ export default [
     if (!/aria-label="Main: block options"/.test(html) || !/aria-label="Warm-up: block options"/.test(html)) throw new Error('a block lost its ⋯')
     if (!/class="implswitch/.test(html)) throw new Error('no implement switch on the open card')
     if (!/<p class="presc-blocknote">Five minutes on the rower/.test(html)) throw new Error('the warm-up’s note is not shown')
-    if (!/Add a block/.test(t)) throw new Error('no way to add a block')
+    if (/Add a block/.test(t)) throw new Error('block management should be in the block menu')
+    const [workout, details] = html.split('<details class="workout-details">')
+    if (!details || !/Workout details/.test(details) || !/Interval timer/.test(details) || !/What to improve/.test(details)) {
+      throw new Error('workout details lost the timer or notes')
+    }
+    if (/What to improve|Interval timer/.test(workout)) throw new Error('optional details above the fold')
     if (planTalkWhere({ ai: true, doing: true }) !== 'details') throw new Error('the model is not behind the pencil while doing')
   }],
   /* A done plan's earlier day is the log as written (D11, `liftsDone`): its sets

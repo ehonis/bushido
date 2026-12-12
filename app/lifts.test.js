@@ -20,7 +20,7 @@ import {
   fieldVisible, visibleOutputs, pruneHidden, pruneAttached, derivedValue, filledBy,
 } from './src/lib/outputs.js'
 import {
-  catalogOf, exerciseOf, implementsFor, implementLabel, weightLabelFor, searchExercises,
+  catalogOf, exerciseOf, implementsFor, implementLabel, weightLabelFor, searchExercises, recentExercises,
   addLift, removeLift, patchLift, addLiftSet, removeLiftSet, setLiftSet, moveLift,
   liftsIn, liftSets, liftReps, liftVolume, liftSummary, liftsLine, lastLift, LIFT_FIELD,
   weightModesFor, weightModeOf, weightLabelOf, weightPatch, nextWeightMode, rememberedWeightMode,
@@ -492,6 +492,22 @@ check('what he lifted last time is findable, newest first', () => {
 
 const BSS = 'bulgarian-split-squat'
 const day = (id, date, lifts) => ({ id, kind: 'daily', date, updatedAt: `${date}T10:00:00.000Z`, data: { out: { [LIFT_FIELD]: lifts } } })
+check('picker recents: unique, on this side before this session, scoped to its group', () => {
+  const lifted = key => ({ key, sets: [{ reps: 8 }] })
+  const field = { exercises: [{ key: 'row', group: 'Back' }, { key: 'squat', group: 'Legs' }, { key: 'curl', group: 'Arms' }] }
+  const history = [
+    day('a', '2026-09-01', [lifted('squat'), lifted('row')]),
+    day('b', '2026-09-02', [lifted('row'), lifted('old'), { key: 'curl', sets: [{}] }]),
+    { ...day('c', '2026-09-02', [lifted('curl')]), deleted: true },
+    day('d', '2026-09-03', [lifted('curl')]),
+    day('e', '2026-09-04', [lifted('curl')]),
+  ]
+  const picks = (group = null) => recentExercises(field, history, 'd', group, '2026-09-05').map(e => e.key)
+  eq(picks(), ['row', 'squat'])
+  eq(picks('Legs'), ['squat'])
+  eq(picks('Arms'), [])
+})
+
 
 check('weight modes: offered where they apply, nowhere else, the default first', () => {
   eq(weightModesFor(liftField, 'dumbbell'), [

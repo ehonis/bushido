@@ -30,7 +30,7 @@ import { quickNames, titleOf, nameFor, rename, titleFor } from '../lib/naming.js
 import { GearPicker } from './gearpicker'
 import { WhoopWorkouts } from './whoop'
 import { StravaActivities } from './strava'
-import { dayWords } from '../lib/dates.js'
+import { dayWords, localIso } from '../lib/dates.js'
 import { isSharedEntry } from '../lib/shared.js'
 
 /* --------------------------------------------------------------- notes --- */
@@ -465,15 +465,25 @@ function ActivityRow({ field, value, out, onChange }: any) {
   )
 }
 
+function WorkoutDetails({ fold, children }: { fold: boolean; children: React.ReactNode }) {
+  // Keep the fields mounted while closed so a pending note can finish saving.
+  const [open, setOpen] = useState(false)
+  if (!fold) return <>{children}</>
+  return (
+    <View>
+      <Fold summary="Workout details" isOpen={open} onToggle={setOpen} />
+      <View style={[st.body, open ? { marginTop: space[2] } : { display: 'none' }]}>{children}</View>
+    </View>
+  )
+}
+
 /**
- * The log form: what was done, how hard, what WHOOP and Strava measured, notes.
- * Always open, and every field saves as it is typed: there is no Save to press.
- * The "How did it go?" / "Session logged" fold over it went on 2026-10-25 (#41);
- * `bare` now only drops the divider above it, and `defaultOpen` is ignored.
+ * Keep the actual set rows in reach. On workouts with exercises, fold the
+ * optional measurements, notes and tools together beneath them.
  */
 export function SessionLog({
   session, entry, entries, onSave, bare = false,
-  hints = null, measured = true, whose = null,
+  hints = null, measured = true, whose = null, children = null,
 }: any) {
   const declared = session?.outputs || []
   const hasSets = Boolean(session?.logSpec?.exercises?.length)
@@ -504,12 +514,18 @@ export function SessionLog({
   // ones with no measurable outputs at all.
   if (!declared.length && !hasSets && !entry) return null
 
+  const lifts = fields.filter(f => f.type === 'lifts')
+  const fold = !session?.writesTest && Boolean(entry?.data?.plan || lifts.length || hasSets)
   return (
     <View style={bare ? null : st.outlog}>
-        <View style={st.body}>
-          {hasSets && <SetLog session={session} out={out} onSave={onSave} hints={hints} />}
-
-          {fields.map((f) => {
+      <View style={st.body}>
+        {hasSets && <SetLog session={session} out={out} onSave={onSave} hints={hints} />}
+        {lifts.map(f => (
+          <LiftLog key={f.key} field={f} out={out} entries={entries} entryId={entry?.id}
+            onSave={onSave} hints={hints} grow={!isSharedEntry(entry)} showLogged={entry?.date <= localIso()} />
+        ))}
+        <WorkoutDetails fold={fold}>
+          {fields.filter(f => f.type !== 'lifts').map((f) => {
             if (f.type === 'slider') {
               return <Slider key={f.key} field={f} value={out[f.key]} onChange={(v: any) => set(f.key, v)} yours={hints?.[f.key]} />
             }
@@ -536,12 +552,6 @@ export function SessionLog({
                 <ToggleRow key={f.key} value={Boolean(out[f.key])} onChange={(v) => set(f.key, v)}>
                   <T size={font.label}>{f.label}</T><Yours value={hints?.[f.key]} />
                 </ToggleRow>
-              )
-            }
-            // Exercises chosen at log time, with their own implement and sets.
-            if (f.type === 'lifts') {
-              return (
-                <LiftLog key={f.key} field={f} out={out} entries={entries} entryId={entry?.id} onSave={onSave} hints={hints} grow={!isSharedEntry(entry)} />
               )
             }
             // A number the app can work out is a PLACEHOLDER, and one a service
@@ -608,7 +618,9 @@ export function SessionLog({
             />
             <PriorNote entries={entries} session={session} excludeId={entry?.id} entry={entry} all whose={whose} style={{ marginBottom: 0 }} />
           </View>
-        </View>
+          {children}
+        </WorkoutDetails>
+      </View>
     </View>
   )
 }

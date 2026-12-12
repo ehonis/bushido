@@ -59,7 +59,7 @@ export function musclesAcross(field: any, keys: any[] = []) {
  * does not police them because they are not data-viz roles; if the palette
  * changes, change them here and in the web's bodymap.jsx too.
  */
-const BODY = '#272b27'
+const BODY = '#32373a'
 const SECOND = '#5f7a2f'
 const PRIMARY = '#b8f23d'
 const HIGHLIGHTED = [SECOND, PRIMARY]

@@ -37,6 +37,18 @@ import {
 
 export const DEFAULT_MINUTES = [20, 30, 45, 60, 75, 90]
 
+const DEFAULT_GOAL = 'Choose a workout based on recent training.'
+
+// Leaving both inputs blank asks for a suggestion. Keep the brief short enough
+// to double as the draft title and preserve a kind-only request as a kind alone.
+export function workoutBrief(goal, picked) {
+  const suggest = !goal.trim() && !picked.length
+  return {
+    label: suggest ? 'Suggest a workout' : 'Write it for me',
+    goal: suggest ? DEFAULT_GOAL : goal.trim(),
+  }
+}
+
 /* ------------------------------------------------------------------ days */
 
 /**
@@ -255,7 +267,7 @@ export function flowReducer(state, a) {
       ...state,
       picked: a.draft.picked || [],
       minutes: a.draft.ask?.minutes || 45,
-      goal: a.draft.ask?.goal || '',
+      goal: a.draft.ask?.goal === DEFAULT_GOAL ? '' : a.draft.ask?.goal || '',
       who: whoOfDraft(a.draft, a.people || []),
       // The day it was asked for, if that has not passed (`planDay`); else the one already chosen.
       date: a.draft.ask?.day ? planDay(a.draft.ask.day, a.today || localIso()) : state.date,
@@ -458,7 +470,7 @@ export function usePlanFlow({
         ] })
       : plannerContext({ readiness, plan: ctxPlan, entries: ctxEntries, iso: today, day })
     try {
-      const d = await createDraft({ picked: flow.picked, minutes: flow.minutes, goal: flow.goal.trim(), context, forId: forOf(who, ownerId), day })
+      const d = await createDraft({ picked: flow.picked, minutes: flow.minutes, goal: workoutBrief(flow.goal, flow.picked).goal, context, forId: forOf(who, ownerId), day })
       upsert(d)
       dispatch({ type: 'drafted', draft: d })
       if (replacing && replacing !== d.id) { drop(replacing); discardDraft(replacing).catch(() => {}) }

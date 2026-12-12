@@ -100,7 +100,7 @@ function asItem(field, lift) {
 const hintFor = (theirs, lift) => theirs.find(l => l.uid === lift.uid && l.key === lift.key)
   || theirs.find(l => l.key === lift.key) || null
 
-export function LiftLog({ field, out, entries = [], entryId = null, onSave, hints = null, grow = false }) {
+export function LiftLog({ field, out, entries = [], entryId = null, onSave, hints = null, grow = false, showLogged = false }) {
   const list = liftsIn(out)
   // The out as of the latest render: an Undo lands seconds later, over whatever was logged since.
   const outNow = useRef(out)
@@ -120,7 +120,7 @@ export function LiftLog({ field, out, entries = [], entryId = null, onSave, hint
    */
   const yours = hints ? liftsIn(hints) : []
   const items = list.map(l => {
-    const item = asItem(field, l)
+    const item = { ...asItem(field, l), showLogged }
     const mine = yours.length ? hintFor(yours, l) : null
     if (!mine) return item
     return { ...item, sets: item.sets.map((s, i) => ({ ...s, hint: mine.sets?.[i] || mine.sets?.at(-1) || null })) }
@@ -152,7 +152,6 @@ export function LiftLog({ field, out, entries = [], entryId = null, onSave, hint
          */
         blank=""
         addLabel="Add an exercise"
-        note={field.hint}
         onPatch={(uid, patch) => write(patchLift(field, list, uid, patch))}
         onPatchSet={(uid, setId, patch) => write(setLiftSet(list, uid, Number(setId), patch))}
         onFill={(uid, fills) => write(fillLift(list, uid, fills))}

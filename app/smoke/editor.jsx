@@ -248,7 +248,7 @@ export default [
     entries={[]} onSave={noop} bare />,
     html => {
       const t = text(html)
-      if (!/class="presc-sets"/.test(html)) throw new Error('the card is not open, so this proves nothing')
+      if (!/class="presc-sets doing"/.test(html)) throw new Error('the card is not open, so this proves nothing')
       if (!/aria-label="less sec"/.test(html)) throw new Error('a hold has no seconds stepper')
       if (/aria-label="less reps"/.test(html)) throw new Error('a hold is asked for reps')
       if (!/3 × 45 s/.test(t)) throw new Error('the summary is not "3 × 45 s"')
@@ -486,10 +486,10 @@ export default [
     const blocks = [{ id: 'b0', name: 'Warm-up', items: [] }, b, { id: 'b2', name: 'Core', items: [] }]
     const html = renderToString(<BlockMenu block={b} blocks={blocks} first={false} last={false} only={false}
       categories={plan.quotaCategories} onRename={noop} onNote={noop} onCircuit={noop} onQuota={noop}
-      onReorder={noop} onMove={noop} onMoveItem={noop} onRemove={noop} onClose={noop} />)
+      onAddBlock={noop} onReorder={noop} onMove={noop} onMoveItem={noop} onRemove={noop} onClose={noop} />)
     const t = text(html)
     if (!/<input value="Main"/.test(html)) throw new Error('no way to rename the block')
-    for (const w of ['Add a note', 'Reorder exercises', 'Move an exercise to another block', 'Move block up', 'Move block down',
+    for (const w of ['Add a note', 'Add a block', 'Reorder exercises', 'Move an exercise to another block', 'Move block up', 'Move block down',
       'Circuit', 'Where it lands', 'Remove block']) {
       if (!t.includes(w)) throw new Error(`the block menu has no "${w}"`)
     }
@@ -692,7 +692,8 @@ export default [
       onPatch={noop} onPatchSet={noop} onAddSet={noop} onRemoveSet={noop} onRemove={noop} />)
     if (!/2 of 3 done/.test(html)) throw new Error('the card head does not count the edited set')
     if (planProgress({ blocks: [{ items: [item] }] }).done !== 2) throw new Error('the Today row counts differently')
-    if (!/class="presc-tick edited"/.test(html) || !/class="presc-tick on"/.test(html)) throw new Error('the edited and ticked looks are not both drawn')
+    if (!/class="presc-tick locked on" role="img" aria-label="Set 1 done"/.test(html)) throw new Error('an entered set needs another tap')
+    if (!/class="presc-tick on"[^>]*aria-checked="true" aria-label="Set 2 done"/.test(html)) throw new Error('a tap to accept a target cannot be reversed')
   }],
   ['modeFlip(one tap writes the next meaning and offers Undo, which writes the old one back)', null, () => {
     const item = { kind: 'lift', name: 'Bent-over row', implement: 'ez-bar', weightLabel: 'lb on the bar' }
@@ -760,6 +761,20 @@ export default [
     const tree = treeOf(ExerciseSection, { title: 'M', items: withUids.blocks[0].items, liftField: LIFT_FIELD, onPatch: noop, onPatchSet: noop, onAddSet: noop, onRemoveSet: noop, onRemove: noop })
     const cards = findAll(tree, (e) => e?.type === ExerciseCard)
     if (cards.map(c => c.key).join() !== before.join()) throw new Error(`the section keys cards by ${cards.map(c => c.key)}`)
+  }],
+  ['PrescriptionEditor(resume skips a typed lift and offers a single next exercise)', null, () => {
+    const first = { id: 'b0i0', kind: 'lift', name: 'Row', sets: [{ id: 'b0i0s0', reps: 10, typed: true }] }
+    const second = { id: 'b1i0', kind: 'lift', name: 'Curl', sets: [{ id: 'b1i0s0', reps: null }] }
+    const pres = { blocks: [{ id: 'b0', name: 'Pull', items: [first] }, { id: 'b1', name: 'Arms', items: [second] }] }
+    const draw = suggestion => renderToString(<PrescriptionEditor pres={pres} liftField={LIFT_FIELD}
+      doing onChange={noop} suggestion={suggestion} />)
+    const html = draw({ ask: noop })
+    if ((html.match(/class="presc-sets doing"/g) || []).length !== 1 || html.indexOf('presc-sets doing') < html.indexOf('Curl')) {
+      throw new Error('the sheet did not open on the unlogged lift')
+    }
+    if ((html.match(/Suggest next exercise/g) || []).length !== 1 || /Suggest next exercise/.test(draw(null))) {
+      throw new Error('an unavailable suggestion or more than one per workout')
+    }
   }],
   ['ExercisePicker(opens on the block’s group, chips still up; no keyboard of its own on a phone)', null, () => {
     const squat = LIFT_FIELD.exercises.find(e => e.key === SQUAT.key)

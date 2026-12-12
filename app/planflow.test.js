@@ -3,7 +3,7 @@
 // a plan lands with. Bundled by esbuild (the lib imports a .jsx hook) and run in node.
 import assert from 'node:assert/strict'
 import {
-  initialFlow, flowReducer, backOf, flowTitle, planDay, dayPhrase, dayBounds, hasWork, blankFor, workTitle, shortLine, firstStep, filedFor,
+  workoutBrief, initialFlow, flowReducer, backOf, flowTitle, planDay, dayPhrase, dayBounds, hasWork, blankFor, workTitle, shortLine, firstStep, filedFor,
   needsFiling, fileChoices, unkeptWork, keptStart, leaver,
 } from './src/lib/planflow.js'
 import { BigStepper } from './src/runner.jsx'
@@ -17,6 +17,7 @@ import {
 } from './src/lib/prescription.js'
 import { minutesText, acceptMinutesText } from './src/lib/numtext.js'
 import { forWords } from './src/lib/trainer.js'
+import { exerciseAsk, exerciseSuggestion } from './src/lib/nextexercise.js'
 import { plannerContext, groupContext } from './src/lib/plannerapi.js'
 
 const tests = []
@@ -28,6 +29,40 @@ const RIDE = { key: 'bike', label: 'Ride', category: 'bike', activity: 'bike', g
 const squat = { id: 'x', kind: 'lift', name: 'Back squat', exercise: 'back-squat', group: 'Quads', sets: [{ id: 's', reps: 5 }] }
 const withItem = (pres, item = squat, at = 0) => ({
   ...pres, blocks: pres.blocks.map((b, i) => (i === at ? { ...b, items: [...b.items, item] } : b)),
+})
+
+test('a blank focus requests a suggestion while typed and kind-only briefs stay intact', () => {
+  assert.match(workoutBrief(' ', []).goal, /recent training/)
+  assert.equal(workoutBrief(' ', [LEGS]).goal, '')
+  assert.equal(workoutBrief(' short ride ', []).goal, 'short ride')
+  const draft = { id: 'd1234567', status: 'working', ask: workoutBrief('', []), run: { kind: 'plan' } }
+  assert.equal(run(initialFlow({ ai: true }), { type: 'resume', draft }).goal, '')
+})
+
+test('next exercise separates targets from logged sets and leaves the current session out of history', () => {
+  const item = { ...squat, memo: 'personal note', sets: [
+    { reps: 5, typed: true }, { reps: 6, ticked: true }, { id: 'runner', reps: 5 }, { reps: 7 },
+  ] }
+  const pres = withItem(blankFor([LEGS]), item)
+  const entry = { id: 'daily', date: '2026-11-08', kind: 'daily',
+    data: { name: 'Current entry', run: { sets: { runner: {} } }, level: 2, sharedWith: [{ id: 'partner' }] } }
+  const { context } = exerciseAsk({ pres, entries: [entry], entry })
+  assert.match(context, /back-squat \(3\/4 sets logged\)/)
+  assert.doesNotMatch(context, /personal note|partner|Current entry/)
+})
+
+test('only one new catalog exercise can be offered, rechecked after a manual addition', () => {
+  const field = liftFieldOf(PLAN)
+  const pres = withItem(blankFor([LEGS]))
+  const ex = field.exercises.find(e => e.key !== squat.exercise && e.name !== squat.name)
+  const answer = (...items) => ({ why: 'Complements the squat.', blocks: [{ items }] })
+  const next = { ...squat, exercise: ex.key, name: 'Invented name', sets: [{ reps: 8, weight: 99 }] }
+  assert.deepEqual(exerciseSuggestion(answer(next), pres, field), { key: ex.key, name: ex.name, why: 'Complements the squat.' })
+  assert.equal(exerciseSuggestion(answer(next), withItem(pres, next), field), null)
+  assert.equal(exerciseSuggestion(answer(next), pres, field, ex.key), null)
+  assert.equal(exerciseSuggestion(answer(next), pres, field, [ex.key, 'other']), null)
+  assert.equal(exerciseSuggestion(answer(next, next), pres, field), null)
+  assert.equal(exerciseSuggestion(answer({ ...next, exercise: 'missing-key' }), pres, field), null)
 })
 
 /* ------------------------------------------------------------ the routes */

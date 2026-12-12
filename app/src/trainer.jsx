@@ -29,7 +29,7 @@ import { DoneChip, useDoneFlip, SheetStart } from './sheetparts.jsx'
 import * as peopleApi from './lib/peopleapi.js'
 import { optFor } from './lib/menu.js'
 import {
-  applyRun, applyOut, applyDone, applyPlan, canStart, dayOf, dayRow, runKind, plannedLine, toneFor, toggleFor, forWords, FOR_ME, ownerEntryFor,
+  applyRun, applyOut, applyDone, applyPlan, canStart, autoLogsLift, dayOf, dayRow, runKind, plannedLine, toneFor, toggleFor, forWords, FOR_ME, ownerEntryFor,
   togetherSides, togetherWords, togetherNames, togetherPref, saveTogetherPref, shareCircuit,
   notePending, pendingFor, retryPending,
 } from './lib/trainer.js'
@@ -575,6 +575,7 @@ export function PersonEntryView({
   const tone = person.tone ?? 1
   const live = Boolean(e && !e.deleted)
   const pres = live ? e.data?.plan || null : null
+  const autoLog = autoLogsLift(e, opt, today)
   const future = Boolean(e?.date && e.date > today)
   const start = Boolean(live && onStart && canStart(e))
   const by = e ? plannedLine(e, me) : null
@@ -586,7 +587,7 @@ export function PersonEntryView({
   return (
     <Modal title={title} sub={sub} icon="Users" onClose={onClose}
       /* A day still to come has no done state to flip, as on the owner's sheet. */
-      status={live && !future ? <DoneChip done={isDone(e)} whose={person.name} onToggle={onFlip} /> : null}
+      status={live && !future && !autoLog ? <DoneChip done={isDone(e)} whose={person.name} onToggle={onFlip} /> : null}
       footer={start ? <SheetStart label={runOf(e)?.startedAt ? 'Carry on' : 'Start workout'} onStart={onStart} /> : null}>
       <p className="forline" data-tone={tone}>
         <Avatar name={person.name} tone={tone} small />
@@ -594,6 +595,7 @@ export function PersonEntryView({
       </p>
       {e?.deleted ? <p className="sub">This session is not in {person.name}&rsquo;s log any more.</p> : opt || loading ? (
         <TheirSide session={opt} copy={e} loading={loading} error={error} person={person} entries={entries} onSave={onSave}
+          details={autoLog && !isDone(e, today) && <button type="button" className="btn quiet" onClick={() => onFlip('skip')}>Skip workout</button>}
           plan={pres && (
             <PrescriptionEditor pres={pres} liftField={liftField} entries={entries} entryId={e?.id}
               categories={thePlan?.quotaCategories || []} onChange={(next) => onSavePlan?.(next)} compact

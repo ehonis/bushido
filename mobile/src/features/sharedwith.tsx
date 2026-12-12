@@ -40,7 +40,7 @@ import * as sharedLib from '../lib/shared.js'
 import * as peopleApi from '../lib/peopleapi.js'
 import { getPersonEntry, putPersonEntry, sendPersonEntry } from '../lib/peopleapi.js'
 import { createCopyQueue, openedCopy } from '../lib/copyqueue.js'
-import { withAck, isDone } from '../lib/store.js'
+import { withAck } from '../lib/store.js'
 import * as trainerLib from '../lib/trainer.js'
 
 type Person = { id: string; name: string; entryId?: string; tone?: number }
@@ -240,29 +240,6 @@ export function useSharing({ entry, opt, me, onSaveEntry, side, setSide, theirs,
 }
 
 /**
- * Each side's done state, for the person switch: the side on screen from what
- * its copy last read (`server`), everyone else's read once as the sheet opens
- * and again on every switch. `{ [personId]: boolean }`.
- */
-export function useSidesDone(on: Person[] = [], sideId: string | null = null, sideServer: any = null) {
-  const [read, setRead] = useState<Record<string, boolean>>({})
-  const key = on.map((p) => `${p.id}:${p.entryId}`).join(',')
-  useEffect(() => {
-    let live = true
-    for (const p of on) {
-      if (p.id === sideId) continue
-      getPersonEntry(p.id, p.entryId)
-        .then((e: any) => { if (live) setRead((r) => ({ ...r, [p.id]: Boolean(e && !e.deleted && isDone(e)) })) })
-        .catch(() => { /* offline: no tick, rather than a wrong one */ })
-    }
-    return () => { live = false }
-  }, [key, sideId]) // eslint-disable-line react-hooks/exhaustive-deps
-  const out: Record<string, boolean> = { ...read }
-  if (sideId && sideServer) out[sideId] = Boolean(!sideServer.deleted && isDone(sideServer))
-  return out
-}
-
-/**
  * A person's initial in their colour: filled when it is the one picked or the
  * only one shown, an outline in their colour beside a picked one, so which side
  * is on is never told by colour alone.
@@ -305,13 +282,14 @@ export function PersonChip({ person, tone = 1, on = false, onPress, tall = false
  * side switcher. The side on screen is raised in that person's colour with their
  * initial filled; the others are outlined. `status` is what each side is doing.
  */
-export function PersonSegmented({ people, side, onSide, label, status = {}, done = null, style }: {
+export function PersonSegmented({ people, side, onSide, label, status = {}, done = null, sets = {}, style }: {
   people: { id: string | null; name: string; tone?: number }[]
   side: string | null
   onSide: (id: string | null) => void
   label: string
   status?: Record<string, string>
   done?: Record<string, boolean> | null
+  sets?: Record<string, string>
   style?: any
 }) {
   return (
@@ -322,15 +300,19 @@ export function PersonSegmented({ people, side, onSide, label, status = {}, done
         const stt = status[p.id || '']
         // Each side's done state on its own tab (#80), a tick beside the name.
         const d = done ? done[p.id || ''] : undefined
+        const progress = sets[p.id || '']
         return (
           <Press key={p.id || 'you'} accessibilityRole="tab" accessibilityState={{ selected: sel }}
-            accessibilityLabel={d === undefined ? undefined : `${p.name}: ${d ? 'done' : 'not done'}`}
+            accessibilityLabel={d === undefined ? undefined : `${p.name}: ${progress || (d ? 'done' : 'not done')}`}
             onPress={() => { if (!sel) { tap(); onSide(p.id || null) } }}
-            style={[kit.seg, { flex: 1, minHeight: TAP, gap: space[2] },
+            style={[kit.seg, { flex: 1, minHeight: TAP, paddingVertical: space[1], gap: space[2] }, people.length > 2 && { minWidth: TAP * 3 },
               sel && { backgroundColor: toneSoft(tone), borderWidth: 1, borderColor: toneLine(tone) }]}>
             <Avatar name={p.name} tone={tone} outline={!sel} />
-            <T size={font.body} weight={sel ? 600 : 400} color={sel ? colors.ink : colors.inkDim} numberOfLines={1} style={{ flexShrink: 1 }}>{p.name}</T>
-            {d === true ? <Icon name="CircleCheck" size={16} color={sel ? colors.ink : colors.inkDim} /> : null}
+            <View style={{ flexShrink: 1, minWidth: 0 }}>
+              <T size={font.body} weight={sel ? 600 : 400} color={sel ? colors.ink : colors.inkDim} numberOfLines={1}>{p.name}</T>
+              {progress ? <T size={font.label} numberOfLines={1} tabular color={sel ? colors.ink : colors.inkDim}>{progress}</T> : null}
+            </View>
+            {d === true && !progress ? <Icon name="CircleCheck" size={16} color={sel ? colors.ink : colors.inkDim} /> : null}
             {stt ? <T size={font.caption} dim tabular>{stt}</T> : null}
           </Press>
         )
@@ -343,18 +325,28 @@ export function PersonSegmented({ people, side, onSide, label, status = {}, done
  * You / Sam, at the top of a shared workout's sheet, with a rule in the picked
  * person's colour under it. Nothing without someone on it. `on` people carry `tone`.
  */
-export function PersonSwitch({ on = [], side = null, onSide, done = null }: {
+export function PersonSwitch({ on = [], side = null, onSide, done = null, sets = {} }: {
   on?: Person[]
   side?: string | null
   onSide: (id: string | null) => void
   done?: Record<string, boolean> | null
+  sets?: Record<string, string>
 }) {
   if (!on.length) return null
   const who = [{ id: null as string | null, name: 'You', tone: 0 }, ...on.map((p) => ({ id: p.id as string | null, name: p.name, tone: p.tone ?? 1 }))]
   const current = who.find((p) => (p.id || null) === (side || null)) || who[0]
+  const tabs = (
+    <PersonSegmented people={who} side={side || null} onSide={onSide} label="Whose log this is"
+      done={done} sets={sets} style={{ flexGrow: 1 }} />
+  )
   return (
     <View style={{ marginTop: space[2] }}>
-      <PersonSegmented people={who} side={side || null} onSide={onSide} label="Whose log this is" done={done} />
+      {who.length > 2 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ flexGrow: 1 }}>
+          {tabs}
+        </ScrollView>
+      ) : tabs}
       <View style={[st.rule, { backgroundColor: toneColor(current.tone) }]} />
     </View>
   )
@@ -428,7 +420,7 @@ export function SharedNote({ entry, people = [] }: { entry: any; people?: Person
  * and an answer to an older write never replaces newer edits; the copy takes that
  * write's receipt as its base instead (lib/store.js `withAck`).
  */
-export function usePersonCopy(personId?: string | null, entryId?: string | null, name = '') {
+export function usePersonCopy(personId?: string | null, entryId?: string | null, name = '', remember?: (id: string, entryId: string, entry: any) => void) {
   // Loading from the first frame: a sheet that reopens on their side must not flash "not in their log".
   // `server` is what the server last said, apart from `entry`, which may hold a
   // write still on its way (or one that never landed): a side's "done" and a
@@ -452,9 +444,16 @@ export function usePersonCopy(personId?: string | null, entryId?: string | null,
       send: (pid: string, e: any) => sendPersonEntry(pid, e),
       current: (pid: string, e: any) => (mine(pid, e) && latest.current?.id === e.id ? latest.current : e),
       landed: (pid: string, sent: any, reply: any) => {
-        if (!mine(pid, sent)) return
         const merged = reply.entry
-        if (!latest.current) { early.current = merged; return }
+        if (!mine(pid, sent)) {
+          remember?.(pid, sent.id, merged)
+          return
+        }
+        if (!latest.current) {
+          early.current = merged
+          remember?.(pid, sent.id, merged)
+          return
+        }
         if (latest.current === sent) { latest.current = merged; setState((s) => ({ ...s, entry: merged, server: merged })) }
         else { latest.current = withAck(latest.current, sent, reply.ack); setState((s) => ({ ...s, server: merged })) }
       },
@@ -474,19 +473,20 @@ export function usePersonCopy(personId?: string | null, entryId?: string | null,
       .then((e: any) => {
         if (!live) return
         // An edit of this copy still unanswered, or a save that landed meanwhile: not an older read.
-        const mine = openedCopy(e, queue.current.newest(personId, entryId), early.current)
+        const server = openedCopy(e, null, early.current)
+        const mine = queue.current.newest(personId, entryId) || server
         early.current = null
         latest.current = mine
-        setState({ entry: mine, server: e, loading: false, error: null, of: `${personId}\n${entryId}` })
+        setState({ entry: mine, server, loading: false, error: null, of: `${personId}\n${entryId}` })
       })
-      .catch((err: any) => { if (live) setState({ entry: null, server: null, loading: false, of: null, error: `Could not open ${name || 'their'} log: ${err.message}` }) })
+      .catch((err: any) => { if (live) setState({ entry: null, server: null, loading: false, of: `${personId}\n${entryId}`, error: `Could not open ${name || 'their'} log: ${err.message}` }) })
     // Re-read while open (and in the foreground), never over an edit still on its way.
     const iv = setInterval(() => {
       if (queue.current.busy || AppState.currentState !== 'active') return
       const was = latest.current
       getPersonEntry(personId, entryId).then((e: any) => {
         if (!live || !e) return
-        setState((s) => (s.server === e ? s : { ...s, server: e }))
+        setState((s) => (s.server && s.server.updatedAt >= e.updatedAt ? s : { ...s, server: e }))
         if (queue.current.busy || latest.current !== was) return
         if (was && String(e.updatedAt || '') <= String(was.updatedAt || '')) return
         latest.current = e
@@ -521,6 +521,14 @@ export function usePersonCopy(personId?: string | null, entryId?: string | null,
     } else setState((s) => ({ ...s, server: e }))
   }, [])
 
+  // A switch can reuse the same day id on two sides. Hide the previous
+  // person's numbers until the request for this person has answered.
+  useEffect(() => {
+    if (personId && entryId && state.of === owner.current && state.server) remember?.(personId, entryId, state.server)
+  }, [personId, entryId, state.of, state.server, remember])
+  if (state.of !== owner.current) {
+    return { of: null, entry: null, server: null, loading: Boolean(owner.current), error: null, update, accept }
+  }
   return { ...state, update, accept }
 }
 
@@ -560,7 +568,7 @@ export function TogetherPending({ entry, session = null }: { entry: any; session
  * on there is nothing to copy.
  */
 export function TheirSide({
-  session, copy, loading = false, error = null, person, ownerOut, entries = [], onSave, plan = null,
+  session, copy, loading = false, error = null, person, ownerOut, entries = [], onSave, details = null, plan = null,
 }: {
   session: any
   copy: any
@@ -570,6 +578,7 @@ export function TheirSide({
   ownerOut?: any
   entries?: any[]
   onSave: (out: any) => void
+  details?: React.ReactNode
   plan?: React.ReactNode
 }) {
   if (loading) return <Spinner label={`Opening ${person.name}’s log…`} />
@@ -578,11 +587,13 @@ export function TheirSide({
   }
   return (
     <View style={{ gap: space[1] }}>
-      <T size={font.label} dim>{`Everything here goes in ${person.name}’s log. Your numbers show in grey.`}</T>
+      <T size={font.label} dim>{`Everything here goes in ${person.name}’s log.`}</T>
       {error ? <T size={font.label} color={colors.bad}>{error}</T> : null}
       {plan}
       <SessionLog session={session} entry={copy} entries={entries} onSave={onSave}
-        hints={ownerOut || null} measured={false} defaultOpen whose={person.name} />
+        hints={ownerOut || null} measured={false} whose={person.name}>
+        {details}
+      </SessionLog>
     </View>
   )
 }

@@ -224,7 +224,7 @@ export function WorkoutRunner({ session, entry, entries = [], onRun, onExit, onF
         <SetScreen
           step={step} steps={steps} run={run} draft={r.draft} entries={entries} entryId={entry?.id}
           briefing={briefingFor(pres, step)}
-          onPatch={r.patch} onMark={r.mark} onSkip={r.skip} onUnmark={() => r.unmark(step.setId)} onAddSet={r.addSet}
+          onPatch={r.patch} onMark={r.mark} advance={r.advance} onSkip={r.skip} onUnmark={() => r.unmark(step.setId)} onAddSet={r.addSet}
           onStartHold={r.beginHold}
           onPatchItem={r.patchItem}
           onList={r.openList} />
@@ -437,7 +437,7 @@ function briefingFor(pres: any, step: any) {
   return out
 }
 
-function SetScreen({ step, steps, run, draft, entries, entryId, briefing = [], onPatch, onMark, onSkip, onUnmark, onList, onAddSet, onPatchItem, onStartHold }: any) {
+function SetScreen({ step, steps, run, draft, entries, entryId, briefing = [], onPatch, onMark, advance, onSkip, onUnmark, onList, onAddSet, onPatchItem, onStartHold }: any) {
   const { item } = step
   const logged = isLogged(run, step.setId)
   const liftField = liftFieldOf(usePlan())
@@ -473,7 +473,12 @@ function SetScreen({ step, steps, run, draft, entries, entryId, briefing = [], o
           <T size={font.label} dim tabular numberOfLines={1} style={{ flexShrink: 1 }}>
             {`${step.blockName} · ${setName(step.item.sets, step.index)}`}
           </T>
-          {!logged ? (
+          {logged && advance ? (
+            <Press onPress={onUnmark} style={st.addSet} accessibilityRole="button" accessibilityLabel="Undo this set">
+              <Icon name="RotateCw" size={14} color={colors.inkDim} />
+              <T size={font.label} dim>Undo set</T>
+            </Press>
+          ) : !logged ? (
             <Press onPress={onSkip} style={st.addSet} accessibilityRole="button"
               accessibilityLabel={`Skip ${setName(step.item.sets, step.index, { of: false }).toLowerCase()} of ${item.name}`}>
               <Icon name="SkipForward" size={14} color={colors.inkDim} />
@@ -573,17 +578,16 @@ function SetScreen({ step, steps, run, draft, entries, entryId, briefing = [], o
         ) : null}
       </ScrollView>
 
-      {/* The bottom third is where a thumb reaches. ONE primary (D7): Done set,
-          or for a timed set Start, which marks it when the clock runs out. A set
-          already marked offers its undo as a secondary in its place. Under it only
-          things that cannot lose a set: All sets and one more set.
+      {/* Once the set is saved, the primary action moves on.
           While the keyboard is up none of it is drawn, so nothing rides onto the
           keypad (#75); the keys' own bar (‹ › Done editing, kit's Input) puts it
           away. They come back once the keys have gone (`keyboardDidHide`, the
           sheet's rule), not as they start to leave under a lifting thumb (#94). */}
       {!showActs({ typing }) ? null : (
         <View style={st.acts}>
-          {logged ? (
+          {logged && advance ? (
+            <RunBtn big icon="ChevronRight" iconSize={24} label={advance.label} onPress={advance.go} />
+          ) : logged ? (
             <RunBtn big kind="secondary" icon="RotateCw" iconSize={20} label="Undo this set" onPress={onUnmark} />
           ) : timed ? (
             <RunBtn big icon="Play" iconSize={24} label={`Start ${mmss(holdFor)}`} onPress={onStartHold} />

@@ -11,7 +11,7 @@ import { Window } from 'happy-dom'
 const win = new Window({ url: 'http://localhost/' })
 // A finger, not a mouse: the footer only hides on a touch screen.
 win.matchMedia = (q) => ({ matches: /coarse/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
-for (const k of ['window', 'document', 'navigator', 'MutationObserver', 'HTMLElement', 'HTMLIFrameElement', 'Node', 'Event', 'getComputedStyle']) {
+for (const k of ['window', 'document', 'localStorage', 'navigator', 'MutationObserver', 'HTMLElement', 'HTMLIFrameElement', 'Node', 'Event', 'getComputedStyle']) {
   const value = k === 'window' ? win : k === 'getComputedStyle' ? win.getComputedStyle.bind(win) : win[k]
   Object.defineProperty(globalThis, k, { value, configurable: true, writable: true })
 }
@@ -147,6 +147,324 @@ test('#111 B F2: a tap on a number box selects it, so typing replaces the number
   assert.equal(got, 2, 'tapping 0 and typing 2 stored 20')
   await act(() => root.unmount())
   host.remove()
+})
+
+for (const loseRead of [false, true]) test(`a first set opens immediately and a lost share reply survives deletion (offline read: ${loseRead})`, async () => {
+  const { useFirstExercise } = await import('./src/lib/trainingday.js')
+  const { useStore } = await import('./src/lib/store.js')
+  const { liftFieldOf } = await import('./src/lib/lifts.js')
+  const { createRequire } = await import('node:module')
+  const plan = createRequire(import.meta.url)('../test/fixtures/plan.json')
+  const partner = { id: 'sam', name: 'Sam' }
+  const me = { real: { id: 'owner', admin: true }, people: [partner] }
+  const original = globalThis.fetch
+  localStorage.clear()
+  let start, store, opened, copy, loseReply, pending, discarded
+  let offline = loseRead
+  const errors = []
+  const reply = body => ({ ok: true, json: async () => body })
+  globalThis.fetch = async (url, init) => {
+    if (url === '/api/state') return reply({ version: 0, state: { entries: {} } })
+    if (copy && offline) throw new Error('offline')
+    if (init.method !== 'POST') return reply({ entries: [], entry: copy })
+    const body = JSON.parse(init.body)
+    if (body.createOnly) {
+      copy = body.entry
+      return new Promise((_, reject) => { loseReply = () => reject(new Error('lost response')) })
+    }
+    discarded = body.discardVersion
+    copy = body.entry
+    return reply({ entry: copy })
+  }
+  function Today() {
+    store = useStore()
+    start = useFirstExercise({ plan, entries: store.entries, date: '2026-11-12', me, save: store.upsertEntry,
+      onOpen: id => { opened = id }, onError: message => errors.push(message) })
+    return null
+  }
+  let screen = await mount(<Today />)
+  try {
+    await act(async () => start.start())
+    await act(async () => start.toggle(partner))
+    await act(async () => { pending = start.pick(liftFieldOf(plan).exercises[0].key) })
+    assert.equal(opened, 'daily-2026-11-12')
+    assert.equal(start.picking, false)
+    assert.equal(store.entries[0].id, opened)
+    const createdAt = copy.updatedAt
+    await act(async () => store.deleteEntry(opened))
+    await act(async () => { loseReply(); await pending })
+    if (loseRead) {
+      assert.equal(errors.length, 1)
+      assert.ok(localStorage.getItem('bushido:pending-starts'))
+      await screen.done()
+      offline = false
+      screen = await mount(<Today />)
+      assert.equal(localStorage.getItem('bushido:pending-starts'), null)
+    } else assert.deepEqual(errors, [])
+    assert.deepEqual(store.entries, [])
+    assert.equal(discarded, createdAt)
+    assert.equal(copy.deleted, true)
+  } finally {
+    globalThis.fetch = original
+    await screen.done()
+    localStorage.clear()
+  }
+})
+
+test('a partner save that lands after switching sides updates the counts even when the next read fails', async () => {
+  const { useSideStatus } = await import('./src/lib/sidestatus.js')
+  const { usePersonCopy } = await import('./src/sharedwith.jsx')
+  const { localIso } = await import('./src/lib/dates.js')
+  const { exerciseAsk } = await import('./src/lib/nextexercise.js')
+  const item = { kind: 'lift', exercise: 'squat', sets: [{ reps: null }] }
+  const plan = { blocks: [{ items: [item] }] }
+  const copy = { kind: 'daily', id: 'daily', date: localIso(), data: { plan, sharedFrom: {} } }
+  const people = [{ id: 'sam', entryId: copy.id, sync: true }]
+  const original = globalThis.fetch
+  let release, switchBack, update, sides
+  globalThis.fetch = async (_, init) => {
+    if (init.method === 'POST') return new Promise(resolve => {
+      release = () => resolve({ ok: true, json: async () => JSON.parse(init.body) })
+    })
+    if (release) throw new Error('offline')
+    return { ok: true, json: async () => ({ entry: copy }) }
+  }
+  function Pair() {
+    const [side, setSide] = useState('sam')
+    sides = useSideStatus(people, side, copy)
+    const person = usePersonCopy(side, side && copy.id, 'Sam', sides.remember)
+    update = person.update
+    switchBack = () => setSide(null)
+    return null
+  }
+  const { done } = await mount(<Pair />)
+  try {
+    assert.equal(sides.sets.sam, '0/1 set')
+    const logged = { ...item, sets: [{ weight: 143, reps: 5, typed: true }] }
+    await act(async () => {
+      void update(e => ({ ...e, data: { ...e.data, plan: { blocks: [{ items: [logged] }] } } }))
+      switchBack()
+    })
+    assert.equal(sides.sets.sam, '0/1 set')
+    await act(async () => release())
+    assert.equal(sides.sets.sam, '1/1 set')
+    const { context } = exerciseAsk({ pres: plan, entries: [copy], entry: copy, partners: sides.partners })
+    assert.match(context, /Training partner in this session: squat \(1\/1 sets logged\)/)
+    assert.doesNotMatch(context, /143|Sam/)
+  } finally {
+    globalThis.fetch = original
+    await done()
+  }
+})
+
+test('entering a set checks it immediately and keeps both fields editable', async () => {
+  const { PrescriptionEditor } = await import('./src/editor.jsx')
+  const { liftFieldOf } = await import('./src/lib/lifts.js')
+  const { appendLift, blankPrescription, planProgress } = await import('./src/lib/prescription.js')
+  const { createRequire } = await import('node:module')
+  const field = liftFieldOf(createRequire(import.meta.url)('../test/fixtures/plan.json'))
+  const first = appendLift(blankPrescription(), field, field.exercises[0].key)
+  const start = appendLift(first, field, field.exercises[1].key)
+  let progress
+  function Workout() {
+    const [pres, setPres] = useState(start)
+    progress = planProgress(pres)
+    return <PrescriptionEditor pres={pres} liftField={field} entries={[]} doing onChange={setPres} />
+  }
+  const { host, done } = await mount(<Workout />)
+  const enter = async (input, value) => {
+    await focusOn(input)
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set.call(input, value)
+      input.dispatchEvent(new win.Event('input', { bubbles: true }))
+    })
+    assert.equal(document.activeElement, input)
+  }
+  try {
+    const [reps, weight] = host.querySelectorAll('.presc-set input')
+    assert.equal(progress.done, 0)
+    const cards = host.querySelectorAll('.presc-item')
+    assert.equal(cards[1].dataset.open, 'false')
+    await enter(reps, '1')
+    assert.equal(cards[1].dataset.open, 'true', 'the next exercise is ready without stealing focus')
+    assert.ok(host.querySelector('[role="img"][aria-label="Set 1 done"]'))
+    assert.ok(host.querySelector('[aria-label="All sets done"]'))
+    assert.equal(progress.done, 1)
+    await enter(reps, '12')
+    await enter(weight, '95')
+    assert.equal(reps.value, '12')
+    assert.equal(weight.value, '95')
+    await enter(weight, '')
+    await enter(reps, '')
+    assert.equal(progress.done, 0)
+    assert.equal(host.querySelector('[aria-label="All sets done"]'), null)
+    await act(async () => host.querySelector('.presc-set [aria-label^="more "]').click())
+    assert.equal(progress.done, 1)
+    await act(async () => host.querySelector('.presc-more-set').click())
+    assert.deepEqual(progress, { done: 1, total: 3 })
+    const target = host.querySelector('.presc-tick[data-current]')
+    assert.equal(target.getAttribute('aria-label'), 'Set 2 done')
+    await act(async () => target.click())
+    assert.deepEqual(progress, { done: 2, total: 3 })
+    assert.ok(host.querySelector('[aria-label="All sets done"]'))
+    // Correcting an accepted target makes it an entered set too.
+    const [, , secondReps, secondWeight] = cards[0].querySelectorAll('.presc-set input')
+    await enter(secondWeight, '95')
+    await enter(secondWeight, '')
+    assert.ok(host.querySelector('[role="img"][aria-label="Set 2 done"]'))
+    assert.deepEqual(progress, { done: 2, total: 3 })
+    assert.ok(secondReps.value)
+    const edit = () => act(async () => cards[0].querySelector('.presc-itemedit').click())
+    await edit()
+    const correction = [...cards[0].querySelectorAll('.presc-editrow')[1].querySelectorAll('button')]
+      .find(button => button.textContent === 'Clear')
+    await act(async () => correction.click())
+    await edit()
+    assert.deepEqual(progress, { done: 1, total: 3 })
+    assert.equal(cards[0].querySelectorAll('.presc-set input')[2].value, '')
+    assert.equal(cards[0].querySelectorAll('.presc-set input')[3].value, '')
+  } finally {
+    await done()
+  }
+})
+
+test('re-entering the displayed target saves to lift history without a confirmation', async () => {
+  const { SessionSheet } = await import('./src/sheet.jsx')
+  const { PlanProvider } = await import('./src/lib/planctx.jsx')
+  const { localIso } = await import('./src/lib/dates.js')
+  const { optFor } = await import('./src/lib/menu.js')
+  const { liftFieldOf, liftsDone } = await import('./src/lib/lifts.js')
+  const { firstExercise } = await import('./src/lib/trainingday.js')
+  const { isDone, markDone } = await import('./src/lib/store.js')
+  const { applyPlan } = await import('./src/lib/trainer.js')
+  const { patchSet } = await import('./src/lib/prescription.js')
+  const { createRequire } = await import('node:module')
+  const plan = createRequire(import.meta.url)('../test/fixtures/plan.json')
+  const entry = firstExercise({ plan, entries: [], key: liftFieldOf(plan).exercises[0].key, date: localIso() })
+  const item = entry.data.plan.blocks[0].items[0]
+  Object.assign(item.sets[0], { reps: 8, weight: 95 })
+  const opt = optFor(plan.dailyMenu, entry.data.optId)
+  let saved
+  const { host, done } = await mount(
+    <PlanProvider plan={plan}>
+      <SessionSheet opt={opt} entry={entry} entries={[entry]} onClose={() => {}}
+        onSavePlan={(e, pres) => { saved = applyPlan(e, opt, pres) }} />
+    </PlanProvider>)
+  try {
+    const box = host.querySelector('.presc-set input')
+    await focusOn(box)
+    assert.equal(saved, undefined)
+    assert.equal(isDone(entry), false)
+    await act(async () => box.dispatchEvent(new win.Event('input', { bubbles: true })))
+  } finally {
+    await done()
+  }
+  assert.ok(isDone(saved))
+  assert.deepEqual(liftsDone(saved)[0].sets, [{ reps: 8, weight: 95 }])
+  const skipped = markDone(saved, false)
+  assert.equal(isDone(applyPlan(skipped, opt, { ...skipped.data.plan, title: 'Other' })), false)
+  const edited = patchSet(skipped.data.plan, item.id, item.sets[0].id, { weight: 100 })
+  assert.ok(isDone(applyPlan(skipped, opt, edited)))
+})
+
+test('a lift can be skipped directly before logging anything and stays skipped tomorrow', async () => {
+  const { SessionSheet } = await import('./src/sheet.jsx')
+  const { PlanProvider } = await import('./src/lib/planctx.jsx')
+  const { localIso, isoShift } = await import('./src/lib/dates.js')
+  const { optFor } = await import('./src/lib/menu.js')
+  const { liftFieldOf } = await import('./src/lib/lifts.js')
+  const { firstExercise } = await import('./src/lib/trainingday.js')
+  const { isDone, markDone } = await import('./src/lib/store.js')
+  const { createRequire } = await import('node:module')
+  const plan = createRequire(import.meta.url)('../test/fixtures/plan.json')
+  const date = localIso()
+  const entry = firstExercise({ plan, entries: [], key: liftFieldOf(plan).exercises[0].key, date })
+  let saved
+  const { host, done } = await mount(
+    <PlanProvider plan={plan}>
+      <SessionSheet opt={optFor(plan.dailyMenu, entry.data.optId)} entry={entry} entries={[entry]}
+        onSetDone={(e, v) => { saved = markDone(e, v) }} onClose={() => {}} />
+    </PlanProvider>)
+  try {
+    assert.equal(host.querySelector('.done-chip'), null)
+    const details = host.querySelector('.workout-details')
+    assert.equal(details.open, false)
+    assert.ok(details.querySelector('.notes'))
+    assert.ok(details.querySelector('.sheet-tools'))
+    assert.ok(!host.querySelector('.presc-set').closest('details'))
+    await act(async () => details.querySelector('summary').click())
+    assert.equal(details.open, true)
+    const skip = [...details.querySelectorAll('button')].find(button => button.textContent === 'Skip workout')
+    await act(async () => skip.click())
+    assert.equal(saved.data.undone, true)
+    assert.equal(isDone(saved, isoShift(date, 1)), false)
+    const { applyPlan } = await import('./src/lib/trainer.js')
+    const { patchSet, clearLiftSet } = await import('./src/lib/prescription.js')
+    const { liftsDone } = await import('./src/lib/lifts.js')
+    const opt = optFor(plan.dailyMenu, saved.data.optId)
+    const renamed = applyPlan(saved, opt, { ...saved.data.plan, title: 'New title' })
+    assert.equal(renamed.data.undone, true)
+    const item = renamed.data.plan.blocks[0].items[0]
+    const resumed = applyPlan(renamed, opt, patchSet(renamed.data.plan, item.id, item.sets[0].id, { reps: 8 }))
+    assert.equal(isDone(resumed, date), true)
+    assert.equal(liftsDone(resumed, date).length, 1)
+    const cleared = applyPlan(resumed, opt, clearLiftSet(resumed.data.plan, item.id, item.sets[0].id))
+    assert.equal(liftsDone(cleared, isoShift(date, 1)).length, 0)
+  } finally {
+    await done()
+  }
+})
+
+test('the sheet only adds a suggested movement on Add, with blank sets, and ignores late replies', async () => {
+  const { SessionSheet } = await import('./src/sheet.jsx')
+  const { PlanProvider } = await import('./src/lib/planctx.jsx')
+  const { localIso } = await import('./src/lib/dates.js')
+  const { optFor } = await import('./src/lib/menu.js')
+  const { liftFieldOf } = await import('./src/lib/lifts.js')
+  const { appendLift, blankPrescription } = await import('./src/lib/prescription.js')
+  const { createRequire } = await import('node:module')
+  const plan = createRequire(import.meta.url)('../test/fixtures/plan.json')
+  const field = liftFieldOf(plan)
+  const [first, next] = field.exercises
+  const start = appendLift(blankPrescription(), field, first.key)
+  const entry = { id: 'daily', kind: 'daily', date: localIso(), data: { plan: start, optId: 'planned', out: {} } }
+  const writes = []
+  const requests = []
+  const original = globalThis.fetch
+  globalThis.fetch = (url, init) => new Promise(resolve => requests.push({ url, init, resolve }))
+  const answer = { why: 'Complements the previous lift.', exercise: next.key }
+  const reply = request => act(async () => request.resolve({ ok: true, json: async () => ({ plan: answer }) }))
+  const { host, done } = await mount(
+    <PlanProvider plan={plan}>
+      <SessionSheet opt={optFor(plan.dailyMenu, entry.data.optId)} entry={entry} entries={[entry]}
+        onSavePlan={(_, pres) => writes.push(pres)} onClose={() => {}} />
+    </PlanProvider>)
+  const tap = selector => act(async () => { host.querySelector(selector).click() })
+  try {
+    assert.equal(requests.length, 0)
+    await tap('.next-ask')
+    assert.equal(requests[0].url, '/api/plan/workout')
+    assert.equal(JSON.parse(requests[0].init.body).nextExercise, true)
+    await tap('[aria-label="Cancel suggestion"]')
+    assert.equal(requests[0].init.signal.aborted, true)
+    await tap('.next-ask')
+    await reply(requests[0])
+    assert.ok(host.querySelector('[aria-label="Cancel suggestion"]'))
+    await reply(requests[1])
+    assert.equal(host.querySelector('.next-exercise-name').textContent, next.name)
+    assert.equal(writes.length, 0)
+    await tap('.next-exercise-actions .btn')
+    assert.equal(writes.length, 1)
+    const items = writes[0].blocks[0].items
+    assert.deepEqual(items.map(i => i.exercise), [first.key, next.key])
+    assert.equal(items[1].sets[0].weight, null)
+    assert.equal(items[1].sets[0].reps, null)
+    await tap('.next-ask')
+  } finally {
+    globalThis.fetch = original
+    await done()
+  }
+  assert.equal(requests[2].init.signal.aborted, true)
 })
 
 let failed = 0

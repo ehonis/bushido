@@ -14,16 +14,14 @@ import { StyleSheet } from 'react-native'
 
 export const colors = {
   bg: '#0b0c0b',
-  panel: '#131513',
-  panel2: '#1a1d1a',
-  panel3: '#232723',
-  line: '#272b27',
-  lineStrong: '#363c35',
-  ink: '#e9ece7',
-  inkDim: '#99a295',
-  // Was #61695e (3.2:1 on a card); now clears 4.5:1 on bg, panel and panel2. It
-  // is never used on panel3 or accentSoft (4.2:1 and 3.5:1): text there is ink or inkDim.
-  inkFaint: '#808a7c',
+  panel: '#151718',
+  panel2: '#1e2123',
+  panel3: '#282c2f',
+  line: '#32373a',
+  lineStrong: '#464d50',
+  ink: '#f4f6f4',
+  inkDim: '#b0b8ba',
+  inkFaint: '#979fa1',
   accent: '#b8f23d',
   good: '#6fd66f',
   warn: '#f0b429',
@@ -46,8 +44,8 @@ export const colors = {
   onAccent: '#0f1409',
   // --accent-soft and --accent-line: the web's color-mix(in oklab, accent 14% /
   // 55%, panel-2 / line), precomputed in oklab so both renderers show the same hex.
-  accentSoft: '#2d3623',
-  accentLine: '#72923e',
+  accentSoft: '#303a2c',
+  accentLine: '#78994a',
   scrim: 'rgba(0, 0, 0, 0.62)',
   // Toast fills (ToastHost.tsx): white text clears 4.5:1 on each.
   toastError: '#b8382a',

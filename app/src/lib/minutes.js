@@ -158,6 +158,11 @@ export function resolveMinutes(prevData, opt, out) {
     const saved = Number(prevData.minutes)
     if (Number.isFinite(saved) && saved >= 0) return Math.round(saved)
   }
+  // A prescription supplies its own estimate. The generic planned card
+  // cannot say how long an open-ended workout lasted.
+  if (prevData?.plan && minutesSourceOf(opt, out) === 'estimate') {
+    return prevData.plan.minutes || null
+  }
   return minutesFor(opt, out)
 }
 
@@ -174,7 +179,7 @@ export function minutesOf(entry, menu = []) {
   const d = entry?.data || {}
   const opt = optFor(menu, d.optId)
   const saved = Number(d.minutes)
-  const fallback = Number(minutesFor(opt, d.out))
+  const fallback = Number(resolveMinutes(d, opt, d.out))
   const minutes = stated(d.out?.minutesSpent) !== null ? stated(d.out.minutesSpent)
     : Number.isFinite(saved) && saved > 0 ? saved
     : Number.isFinite(fallback) && fallback > 0 ? fallback

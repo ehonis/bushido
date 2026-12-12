@@ -58,7 +58,10 @@
   margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)) var(--sp-3); padding: var(--sp-2) var(--sp-4);
   background: var(--panel); border-bottom: 2px solid var(--who, var(--line));
 }
-.personbar .seg { margin: 0; }
+.personbar .seg { margin: 0; overflow-x: auto; }
+.personbar .personbar-btn { min-width: 7em; }
+.personbar-progress { display: grid; min-width: 0; text-align: left; }
+.personbar-sets { font-size: var(--fs-label); font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .personbar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Each side's done state on its tab (#80): a tick, with the words in its label. */
 .personbar-done { flex: none; color: var(--ink-dim); }

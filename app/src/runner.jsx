@@ -179,7 +179,7 @@ export function WorkoutRunner({ session, entry, entries = [], onRun, onExit, onF
         <SetScreen
           step={step} steps={steps} run={run} draft={r.draft} entries={entries} entryId={entry?.id}
           briefing={briefingFor(pres, step)}
-          onPatch={r.patch} onMark={r.mark} onSkip={r.skip} onUnmark={() => r.unmark(step.setId)} onAddSet={r.addSet}
+          onPatch={r.patch} onMark={r.mark} advance={r.advance} onSkip={r.skip} onUnmark={() => r.unmark(step.setId)} onAddSet={r.addSet}
           onStartHold={r.beginHold}
           onPatchItem={r.patchItem}
           onList={r.openList} />
@@ -394,7 +394,7 @@ function briefingFor(pres, step) {
   return out
 }
 
-function SetScreen({ step, steps, run, draft, entries, entryId, briefing = [], onPatch, onMark, onSkip, onUnmark, onList, onAddSet, onPatchItem, onStartHold }) {
+function SetScreen({ step, steps, run, draft, entries, entryId, briefing = [], onPatch, onMark, advance, onSkip, onUnmark, onList, onAddSet, onPatchItem, onStartHold }) {
   const { item } = step
   const liftField = liftFieldOf(usePlan())
   const logged = isLogged(run, step.setId)
@@ -426,7 +426,11 @@ function SetScreen({ step, steps, run, draft, entries, entryId, briefing = [], o
           from All sets. */}
       <div className="run-where">
         <span>{step.blockName} · {setName(step.item.sets, step.index)}</span>
-        {!logged && (
+        {logged && advance ? (
+          <button className="run-addset" onClick={onUnmark} aria-label="Undo this set">
+            <Icon name="RotateCw" size={14} /> Undo set
+          </button>
+        ) : !logged && (
           <button className="run-addset" onClick={onSkip} aria-label={`Skip ${setName(step.item.sets, step.index, { of: false }).toLowerCase()} of ${item.name}`}>
             <Icon name="SkipForward" size={14} /> Skip
           </button>
@@ -513,12 +517,14 @@ function SetScreen({ step, steps, run, draft, entries, entryId, briefing = [], o
         </div>
       )}
 
-      {/* ONE primary on this screen (docs/DESIGN.md D7): Done set, or for a
-          timed set Start, which marks it when the clock runs out. A set already
-          marked offers its undo as a secondary in the same place instead. Under
-          it only things that cannot lose a set: All sets and one more set. */}
+      {/* Once the set is saved, the primary action moves on. */}
       <div className="run-acts">
-        {logged ? (
+        {logged && advance ? (
+          <button className="btn big run-done" onClick={advance.go}>
+            <span>{advance.label}</span>
+            <Icon name="ChevronRight" size={24} />
+          </button>
+        ) : logged ? (
           <button className="btn big secondary run-done" onClick={onUnmark}>
             <Icon name="RotateCw" size={20} />
             <span>Undo this set</span>

@@ -24,6 +24,7 @@ import { QuickLog } from './quicklog.jsx'
 import { pushToast } from './lib/toast.js'
 import { Undo2 } from 'lucide-react'
 import { DaySwitcher } from './dayswitcher.jsx'
+import { WeekStrip } from './trainingday.jsx'
 import { DaySessions } from './daylist.jsx'
 
 // WHOOP on Today, loaded on demand; one that cannot load draws nothing, as an
@@ -39,35 +40,6 @@ const NO_SKIPS = []
 // weeks counting down to a trip — went on 2026-09-14 along with the trip.
 
 /* ------------------------------------------------------------------ today */
-/**
- * Today.
- *
- * Rebuilt on 2026-09-17, and what came out of it is shorter than what went in.
- * It used to lead with the recommender: a quota board of eleven lanes, each an
- * offer; a list of companion sessions that ride along; a card explaining why
- * today was what it was; a swap list ranked by the same engine; and a rest day
- * button under all of it. Every one of those was the app having an opinion about
- * what the user should do.
- *
- * None of it is here because a set schedule or recommended workouts do not get
- * followed. A recommender the user ignores is not a recommender that needs
- * tuning — it is a screen that opens with an argument nobody wanted to have,
- * every day, in the two minutes before training.
- *
- * So Today is now one thing: WHAT IS ACTUALLY ON THE DAY — sessions the user planned or logged, and nothing
- *      the user did not. An empty day renders as an empty day rather than as five
- *      suggestions.
- *
- * Adding to the day moved OUT of this screen entirely and onto the + button,
- * which offers the things the user actually does: plan one (the planner writes
- * the sets), log one (something already done) or take a rest day. See
- * planner.jsx and App.jsx.
- *
- * The quota bars that used to lead this screen, the journal beside it and the
- * recommender behind both were removed on 2026-10-25 (issue #31). Old quota and
- * journal entries stay in the log and nothing here reads them.
- */
-
 export function TodayTab({
   plan, entries, upsertEntry, deleteEntry,
   openEntryId = null, onOpened = () => {},
@@ -226,6 +198,7 @@ export function TodayTab({
   const [placed, setPlaced] = useState(null)
   /* A shared workout opened from someone's week (#94, D N4): the owner's own
      sheet, on its day and on their side, the same sheet as a tap on its row. */
+  const [peopleRevision, refreshPeople] = useState(0)
   const [sheetFor, setSheetFor] = useState(null)
   const openShared = (own, personId) => {
     rememberSide(own.id, personId)
@@ -237,10 +210,10 @@ export function TodayTab({
     <>
       {/* Until the shell mounts one for every tab (see toast.jsx). */}
       <ToastHost />
-      <DaySwitcher value={iso} today={today} onChange={setIso} title max={isoShift(today, 14)} />
-
       <div className="pagegrid">
         <div className="col-main">
+          <DaySwitcher value={iso} today={today} onChange={setIso} title max={isoShift(today, 14)} />
+          <WeekStrip entries={entries} value={iso} onChange={setIso} />
           <DaySessions plan={plan} entries={entries}
             mainEntry={mainEntry} extraEntries={extraEntries}
             onPickMain={pickMain} onAddExtra={addExtra} onRemove={removeSession}
@@ -250,7 +223,8 @@ export function TodayTab({
             viewIso={iso} isFuture={isFuture}
             openEntryId={openEntryId || placed}
             onOpened={() => { setPlaced(null); onOpened() }}
-            openSheetId={sheetFor} onSheetOpened={() => setSheetFor(null)}
+            openSheetId={sheetFor} onSheetOpened={() => setSheetFor(null)} onFirstExercise={setSheetFor}
+            onSharedClose={() => refreshPeople(n => n + 1)}
             // The same rows as the + menu (quicklog.jsx), placing on the day
             // being looked at and opening what they placed.
             quick={<QuickLog plan={plan} entries={entries} upsertEntry={upsertEntry} date={iso} onPlaced={setPlaced} />}
@@ -262,9 +236,6 @@ export function TodayTab({
             recorded that the log lacks, and someone else's day. Each renders
             nothing when it has nothing. */}
         <aside className="col-side">
-          {!isFuture && <WhoopReadiness date={iso} />}
-          {!isFuture && <WhoopSleep date={iso} />}
-
           {!isFuture && (
             <UnloggedWorkouts plan={plan} entries={entries} iso={iso}
               onLog={logMeasured} onMerge={saveOutputs}
@@ -273,17 +244,21 @@ export function TodayTab({
               split={splitWorkouts} onSplit={splitWorkout} />
           )}
 
+          {!isFuture && <WhoopReadiness date={iso} />}
+          {!isFuture && <WhoopSleep date={iso} />}
+
           {/* The owner's window onto someone else's days, to coach without acting
               as them. Nothing for anyone else, while acting, or with one person. */}
-          <PeopleDays people={planPeople(currentMe())} date={iso} plan={plan}
+          <PeopleDays key={`${iso}-${peopleRevision}`} people={planPeople(currentMe())} date={iso} plan={plan}
             entries={entries} onOpenShared={openShared} />
 
           {/* Nothing logged yet, nothing to chart: a fresh install's calendar
               was one empty square under "0 days on" (#55). */}
           {firstLogged && (
-            <div className="card">
+            <details className="habit-history">
+              <summary>Training calendar</summary>
               <LoadCalendar days={calendar} start={firstLogged} end={iso} />
-            </div>
+            </details>
           )}
         </aside>
       </div>

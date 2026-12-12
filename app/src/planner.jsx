@@ -28,7 +28,7 @@ import { prescriptionLine, prescriptionSteps, splitPrescription, appendPiece, dr
 import { ForChoice, ForLine, usePeopleLogs } from './trainer.jsx'
 import { FOR_ME, forWords, namesOf } from './lib/trainer.js'
 import { isoShift, dayWords, dayPhrase, dayLong } from './lib/dates.js'
-import { usePlanFlow, hasWork, dayBounds, DEFAULT_MINUTES } from './lib/planflow.js'
+import { usePlanFlow, hasWork, dayBounds, DEFAULT_MINUTES, workoutBrief } from './lib/planflow.js'
 import { PlanWhy, PlanTalk } from './plantalk.jsx'
 import { Explain } from './blurb.jsx'
 // Taken from here before #98 (the smoke suite, the phone's port notes).
@@ -225,7 +225,7 @@ export function groupedKinds(plan) {
 
 /**
  * Every kind as an optional chip, folded under one head, open once one is
- * picked. The ask's "Add a kind" and the builder's "Start from" are this one
+ * picked. The ask's "Workout type" and the builder's "Start from" are this one
  * component. Labels only: a kind's `hint` and `prompt` are written for the
  * model and never reach the hand-built route. Every kind is in the page (a
  * `<details>`), so the reachability tests can see each one.
@@ -278,71 +278,60 @@ export const kindsLine = (picked) => picked.map(k => k.label).join(' + ')
 /* ------------------------------------------------- step: how long, what for */
 
 /**
- * How long, set ONE way (#78): the content's chips, and "Other" for anything
- * else, which opens a box in minutes. A time from an older draft that is not a
- * chip shows as its own chip, picked.
+ * The duration is always visible, even on a draft with a custom time.
+ * The presets come from content. Custom edits the same value in place.
  */
 export function MinuteChips({ minutes, setMinutes, chips = DEFAULT_MINUTES }) {
   const [other, setOther] = useState(false)
-  const listed = chips.includes(minutes)
   return (
-    <div className="chiprow">
-      {chips.map(m => (
-        <button key={m} className={`out-chip ${minutes === m && !other ? 'on' : ''}`}
-          onClick={() => { setOther(false); setMinutes(m) }} aria-pressed={minutes === m && !other}>
-          {m} min
+    <section className="plan-duration" aria-label="Workout duration">
+      <div className="plan-duration-head">
+        {other ? (
+          <label className="minother">
+            <NumInput value={minutes} decimal={false} aria-label="How many minutes" autoFocus
+              onChange={(v) => { if (v) setMinutes(Math.min(300, Math.max(5, v))) }} />
+            <span>min</span>
+          </label>
+        ) : (
+          <span className="plan-duration-value">{minutes} min</span>
+        )}
+        <button type="button" className="btn quiet" onClick={() => setOther(!other)}>
+          <Icon name={other ? 'Check' : 'Pencil'} size={16} /> {other ? 'Done' : 'Custom'}
         </button>
-      ))}
-      {!listed && !other && (
-        <button className="out-chip on" aria-pressed="true" onClick={() => setOther(true)}>{minutes} min</button>
-      )}
-      {other ? (
-        <label className="minother">
-          <NumInput value={minutes} decimal={false} aria-label="How many minutes" autoFocus
-            onChange={(v) => { if (v) setMinutes(Math.min(300, Math.max(5, v))) }} />
-          <span>min</span>
-        </label>
-      ) : (
-        <button className="out-chip" onClick={() => setOther(true)} aria-pressed="false">Other</button>
-      )}
-    </div>
+      </div>
+      <div className="plan-minutes">
+        {chips.map(m => (
+          <button key={m} type="button" aria-label={`${m} minutes`} aria-pressed={minutes === m && !other}
+            onClick={() => { setOther(false); setMinutes(m) }}>
+            {m}
+          </button>
+        ))}
+      </div>
+    </section>
   )
 }
 
-/**
- * "Write it for me": one box and one button (#59).
- *
- * What they want to do, in their own words, is the whole brief: the model decides
- * the blocks and what each one is. How long is a row of chips; the day is the
- * ‹ day ›; the kinds are folded optional chips. "Build it myself" is a quiet door
- * at the foot, straight to the editor ("Back to your workout" once one is set aside).
- */
+/** The duration alone is a brief. A focus or a kind steers the same draft. */
 export function AskStep({
   goal, setGoal, minutes, setMinutes, chips = DEFAULT_MINUTES, plan = null, picked = [], setPicked,
   onGo, onBuild = null, evicts = null, busy = false, day = null, building = false,
 }) {
-  const ready = Boolean(goal.trim() || picked.length)
+  const brief = workoutBrief(goal, picked)
 
   return (
     <>
+      {day && <div className="askblock">{day}</div>}
+      <MinuteChips minutes={minutes} setMinutes={setMinutes} chips={chips} />
+
       <section className="askcanvas">
-        <label className="askcanvas-label" htmlFor="plan-ask">What do you want to do?</label>
-        <textarea id="plan-ask" className="askcanvas-box" rows={4} value={goal} onChange={e => setGoal(e.target.value)}
+        <label className="askcanvas-label" htmlFor="plan-ask">Focus <span className="sub">Optional</span></label>
+        <textarea id="plan-ask" className="askcanvas-box" rows={2} value={goal} onChange={e => setGoal(e.target.value)}
           placeholder="Legs, then twenty minutes easy on the bike" />
       </section>
-
-      <section className="askblock">
-        <div className="section-head"><h3>How long?</h3></div>
-        <MinuteChips minutes={minutes} setMinutes={setMinutes} chips={chips} />
-      </section>
-
-      {day && <div className="askblock">{day}</div>}
-
-      {/* Folded, so the screen is the box and the button; open when something in it is picked. */}
-      <KindChips plan={plan} picked={picked} setPicked={setPicked} title="Add a kind" />
+      <KindChips plan={plan} picked={picked} setPicked={setPicked} title="Workout type" />
 
       {onBuild && (
-        <button className="btn quiet plan-buildself" onClick={onBuild}>
+        <button className="btn secondary plan-buildself" onClick={onBuild}>
           <Icon name="ListPlus" size={16} /> {building ? 'Back to your workout' : 'Build it myself'}
         </button>
       )}
@@ -355,8 +344,8 @@ export function AskStep({
       )}
 
       <div className="plan-actions sticky">
-        <button className="btn big" onClick={onGo} disabled={!ready || busy}>
-          <Icon name="Sparkles" size={17} /> Write it for me
+        <button className="btn big" onClick={onGo} disabled={busy}>
+          <Icon name="Sparkles" size={17} /> {brief.label}
         </button>
       </div>
     </>
@@ -660,4 +649,3 @@ export function KeptStep({ pres, count = 1, parts = [], onStart, onAnother, onDo
     </div>
   )
 }
-

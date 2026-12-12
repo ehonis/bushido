@@ -7,8 +7,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from './lib/icons.jsx'
 import { totalSets } from './setlog.jsx'
-import { liftedLine, liftFieldIn } from './lib/lifts.js'
+import { liftedLine, liftFieldIn, liftFieldOf } from './lib/lifts.js'
 import { climbLine } from './lib/grades.js'
+import { StartWorkout, WorkoutFocus } from './trainingday.jsx'
+import { focusWorkout } from './lib/trainingday.js'
 import { restStats } from './lib/stats.js'
 import { localIso, dayWords, dayPhrase } from './lib/dates.js'
 import { MetaLine, metaParts } from './metaline.jsx'
@@ -79,12 +81,6 @@ function DayList({ rows, onOpen, isFuture, viewIso, onLog = null, onRest = null,
   )
 }
 
-/**
- * An empty day: what goes here, and the ways to put it there (docs/DESIGN.md,
- * "Today, first run"). The quick-log rows first, Log a workout as the one
- * primary for anything else, and a rest day as a quiet button. No paragraph:
- * the + is on screen, and planning lives behind it.
- */
 export function EmptyDay({ isFuture, viewIso, onLog, onRest, onPlan = null, quick }) {
   /* A day still to come is planned, not logged: its one way in, worded with the
      day the planner will put it on (#78), so the screen says what the + would do
@@ -104,12 +100,15 @@ export function EmptyDay({ isFuture, viewIso, onLog, onRest, onPlan = null, quic
   const words = dayWords(viewIso)
   const when = words === 'Today' || words === 'Yesterday' ? words.toLowerCase() : `on ${words}`
   return (
-    <div className="empty dl-empty">
-      <p className="dl-empty-title">Nothing logged {when}</p>
+    <div className="day-log dl-empty">
+      <div className="day-log-head">
+        <strong>Quick log</strong>
+        <span className="sub">Nothing logged {when}</span>
+      </div>
       {quick}
       {(onLog || onRest) && (
         <div className="dl-empty-acts">
-          {onLog && <button type="button" className="btn" onClick={onLog}>Log a workout</button>}
+          {onLog && <button type="button" className="btn secondary" onClick={onLog}>Log a workout</button>}
           {onRest && <button type="button" className="btn quiet" onClick={onRest}>Rest day</button>}
         </div>
       )}
@@ -141,7 +140,7 @@ export function DaySessions({
   plan, entries, mainEntry, extraEntries,
   onPickMain, onAddExtra, onRemove, onSaveOutputs, onSaveRun, onSavePlan,
   onSetDone, onSetTraining, viewIso, isFuture, onSaveEntry = null,
-  openEntryId = null, onOpened = () => {}, openSheetId = null, onSheetOpened = () => {},
+  openEntryId = null, onOpened = () => {}, openSheetId = null, onSheetOpened = () => {}, onFirstExercise = null, onSharedClose = null,
   onLog = null, onRest = null, onPlan = null, quick = null, onUnplace = null,
 }) {
   const [sheet, setSheet] = useState(null)   // row key: 'main' | an extra entry id
@@ -288,6 +287,7 @@ export function DaySessions({
   }
 
   const rowFor = (entry, opt) => ({
+    entry,
     key: entry.id === mainEntry?.id ? 'main' : entry.id,
     name: titleFor(opt, entry.data?.out, entry.data?.plan),
     state: isRunning(entry) ? 'running' : isDone(entry) ? 'done' : 'open',
@@ -303,6 +303,10 @@ export function DaySessions({
       .filter(Boolean)
       .map(a => ({ key: `adj-${a.id}`, name: a.name, state: 'done', meta: ['Add-on'] })),
   ]
+
+  const today = viewIso === todayIso()
+  const focus = today ? focusWorkout(rows, currentMe()) : null
+  const remaining = focus ? rows.filter(r => r !== focus.row) : rows
 
   /** Resolve a row key back to the session and entry it stands for. */
   const resolve = (key) => {
@@ -354,6 +358,7 @@ export function DaySessions({
     placed.current = null
     setSheet(null)
     const entry = row?.entry
+    if (entry && currentMe().people?.length > 1) onSharedClose?.()
     if (!onUnplace || !entry || entry.id !== id) return
     const words = placedUndoText(entry, row.opt, activityFieldOf(plan))
     if (!words) return
@@ -443,13 +448,23 @@ export function DaySessions({
     )
   }
 
+  const dayList = (
+    <DayList rows={remaining} onOpen={openRow} isFuture={isFuture} viewIso={viewIso}
+      onLog={onLog} onPlan={onPlan} quick={quick}
+      // The day the user is LOOKING at, so a forgotten rest day can be logged from
+      // the day it belongs to. Not a future one — resting is not a plan.
+      onRest={onRest && viewIso <= localIso() ? () => onRest(viewIso) : null} />
+  )
+
   return (
     <>
-      <DayList rows={rows} onOpen={openRow} isFuture={isFuture} viewIso={viewIso}
-        onLog={onLog} onPlan={onPlan} quick={quick}
-        // The day the user is LOOKING at, so a forgotten rest day can be logged from
-        // the day it belongs to. Not a future one — resting is not a plan.
-        onRest={onRest && viewIso <= localIso() ? () => onRest(viewIso) : null} />
+      {focus && <WorkoutFocus focus={focus} field={liftFieldOf(plan)} onOpen={openRow} />}
+      {remaining.length > 0 && dayList}
+      {today && (
+        <StartWorkout plan={plan} entries={entries} date={viewIso} save={onSaveEntry}
+          onOpen={onFirstExercise} onPlan={onPlan} compact={rows.length > 0} />
+      )}
+      {rows.length === 0 && dayList}
 
       {open && (
         <SessionSheet

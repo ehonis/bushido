@@ -49,10 +49,10 @@ export function DoneChip({ done, whose = null, onToggle }) {
 export function useDoneFlip({ read, write, whose = null, outlives = false }) {
   const toast = useRef(null)
   useEffect(() => () => { if (!outlives && toast.current != null) dismissToast(toast.current) }, [outlives])
-  return () => {
+  return (action) => {
     const before = read()
     if (!before || before.deleted) return
-    const v = !isDone(before)
+    const v = action === 'skip' ? false : !isDone(before)
     write(v)
     toast.current = pushToast(`${v ? 'Marked done' : 'Marked undone'}${whose ? ` for ${whose}` : ''}`, 'info', {
       duration: UNDO_MS,

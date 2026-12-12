@@ -43,19 +43,36 @@ export async function getPersonDay(personId, date) {
  * the entry as merged on the server, and the write's receipt for a synced
  * workout (lib/store.js `withAck`), or null.
  */
-export async function sendPersonEntry(personId, entry) {
+export async function sendPersonEntry(personId, entry, options = {}) {
   const stamped = { ...entry, updatedAt: nowIso() }
-  const body = await call(base(personId), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ entry: stamped }),
-  })
-  return { entry: body.entry, ack: body.ack || null }
+  try {
+    const body = await call(base(personId), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...options, entry: stamped }),
+    })
+    if (!body.entry) throw new Error('Missing workout confirmation')
+    return { entry: body.entry, ack: body.ack || null }
+  } catch (err) {
+    // A dropped reply can hide a committed create. Recover only that exact
+    // version so a late cleanup can never claim somebody else's edits.
+    if (!options.createOnly || err.status === 409) throw err
+    let saved
+    try {
+      saved = await getPersonEntry(personId, stamped.id)
+    } catch (readError) {
+      readError.unconfirmed = { copyId: stamped.id, updatedAt: stamped.updatedAt }
+      throw readError
+    }
+    if (!saved || saved.deleted || saved.updatedAt !== stamped.updatedAt ||
+        saved.data?.sharedSource !== stamped.data.sharedSource) throw err
+    return { entry: saved, ack: null }
+  }
 }
 
 /** `sendPersonEntry`, for a caller that needs only the entry as merged. */
-export async function putPersonEntry(personId, entry) {
-  return (await sendPersonEntry(personId, entry)).entry
+export async function putPersonEntry(personId, entry, options = {}) {
+  return (await sendPersonEntry(personId, entry, options)).entry
 }
 
 /** Their whole log, read-only: for their day list and for planning with their context. */

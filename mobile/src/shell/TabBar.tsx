@@ -52,7 +52,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
           pointerEvents="box-none"
         >
           <Press accessibilityLabel="Add a workout" onPress={() => { impact(); openMenu(activeId) }}
-            style={[st.plus, compact && { width: DOCK_H, height: DOCK_H, borderRadius: DOCK_H / 2 }]}>
+            style={[st.plus, compact && { width: DOCK_H, height: DOCK_H, borderRadius: radius.sheet }]}>
             <Icon name="Plus" size={24} color={colors.onAccent} />
           </Press>
         </View>
@@ -78,7 +78,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               }}
             >
               <Icon name={TAB_ICONS[id]} size={compact ? 20 : 17} color={on ? colors.accent : colors.inkDim} strokeWidth={on ? 2 : 1.75} />
-              <T size={compact ? font.label : font.label} weight={600} color={on ? colors.ink : colors.inkDim} numberOfLines={1}>{label}</T>
+              <T size={font.label} weight={600} color={on ? colors.ink : colors.inkDim} numberOfLines={1}>{label}</T>
             </Press>
           )
         })}
@@ -92,9 +92,9 @@ const st = StyleSheet.create({
   dock: {
     position: 'absolute', height: DOCK_H,
     flexDirection: 'row', alignItems: 'stretch', padding: space[1], gap: 2,
-    borderRadius: radius.pill, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
+    borderRadius: radius.sheet, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
   },
-  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: space[1], borderRadius: radius.pill, paddingHorizontal: 2 },
+  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: space[1], borderRadius: radius.card, paddingHorizontal: 2 },
   // The selected tab is a lit pill as well as a colour, so it never relies on colour alone.
   tabOn: { backgroundColor: 'rgba(255,255,255,0.09)' },
   fabs: { position: 'absolute', right: 18, flexDirection: 'row', alignItems: 'center', gap: space[2] },

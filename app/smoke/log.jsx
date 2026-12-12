@@ -9,6 +9,18 @@ import {
 
 export default [
   ['LogTab', <LogTab plan={plan} entries={entries} upsertEntry={noop} deleteEntry={noop} />],
+  ['LogTab(search, sharing and a planned workout’s set totals)', <LogTab plan={plan}
+    upsertEntry={noop} deleteEntry={noop} entries={[{
+      kind: 'daily', id: 'push', date: TODAY,
+      data: { optId: 'planned', level: 2, done: true, sharedWith: ['sam'], plan: { title: 'Push day',
+        blocks: [{ items: [{ kind: 'lift', name: 'Bench press', exercise: 'bench-press',
+          sets: [{ reps: 5, weight: 100, typed: true }] }] }] } },
+    }]} />, html => {
+    const t = text(html)
+    if (!/type="search" aria-label="Search your log"/.test(t)) throw new Error('missing workout search')
+    if (!/class="log-shared" aria-pressed="false"/.test(t)) throw new Error('missing shared filter')
+    if (!/1 exercise · 1 set · 500 lb/.test(t)) throw new Error('typed sets missing from a plan')
+  }],
   ['LogTab(empty)', <LogTab plan={plan} entries={[]} upsertEntry={noop} deleteEntry={noop} />,
     (html) => {
       if (!/class="empty"/.test(html) || !/Nothing logged yet/.test(text(html))) throw new Error('an empty log should say so in an .empty')

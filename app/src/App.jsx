@@ -112,7 +112,7 @@ export default function App() {
 
       <main data-tab={tab}>
         {tab === 'log' && (
-          <LogTab plan={plan} entries={store.entries} upsertEntry={store.upsertEntry} deleteEntry={store.deleteEntry} />
+          <LogTab onLog={plan ? () => openLog(null) : null} plan={plan} entries={store.entries} upsertEntry={store.upsertEntry} deleteEntry={store.deleteEntry} />
         )}
 
         {needsPlan && plan === undefined && <div className="empty">Loading plan…</div>}
@@ -140,7 +140,7 @@ export default function App() {
                 onViewDay={setViewDay}
                 onRest={restOpt ? askRest : null} />
             )}
-            {tab === 'progress' && <ProgressView plan={plan} entries={store.entries} />}
+            {tab === 'progress' && <ProgressView plan={plan} entries={store.entries} onLog={() => openLog(null)} />}
           </>
         )}
       </main>
