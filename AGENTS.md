@@ -23,6 +23,9 @@ reasons behind the design, and the things that have been removed on purpose.
 2. **Run `pnpm test` at the repo root** after any change to the app, the server or a
    content file. It runs every app suite, the SSR smoke render of every tab, and every
    server suite (including `server/http.test.js`, which boots real servers).
+   A successful root `pnpm run check` on the same tree satisfies both steps 1 and 2.
+   With mobile dependencies installed, run that check once for final verification
+   without a separate test or build first.
 3. **Stored data is never deleted or rewritten to suit the code.** Old entries of kinds
    the app no longer has (check-ins, journal days, quotas, achievements) stay in
    `state.json`, unread; readers filter by `kind`, never by "what exists" (§4, §10.8).
